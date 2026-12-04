@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { BookingView } from "@/lib/cards";
+import type { BookingView } from "@/scenes/cards";
 import { api, ApiError, type Session } from "../api";
-import { StatusPill } from "../cards/BookingCards";
+import { StatusPill } from "@/scenes/haircut/ui/BookingCards";
 
 const REJECT_REASONS = ["该时段已满", "今天休息", "师傅不在"];
 

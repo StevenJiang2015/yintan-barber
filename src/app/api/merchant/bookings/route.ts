@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { fail, handle } from "@/lib/http";
-import { merchantAccess } from "@/lib/merchant";
-import { shDate, todaySh } from "@/lib/time";
-import { bookingInclude, toBookingView } from "@/lib/booking/view";
+import { db } from "@/core/db";
+import { fail, handle } from "@/core/http";
+import { merchantAccess } from "@/scenes/haircut/domain/merchant";
+import { shDate, todaySh } from "@/core/time";
+import { bookingInclude, toBookingView } from "@/scenes/haircut/domain/view";
 
 /** 店主工作台列表：待确认 + 今天起的已确认预约（仅已绑定店主可见） */
 export const GET = handle(async () => {

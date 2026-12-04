@@ -1,6 +1,6 @@
 "use client";
 
-import type { BookingView, ChatAction, ShopInfo, StreamEvent } from "@/lib/cards";
+import type { BookingView, ChatAction, ShopInfo, StreamEvent } from "@/scenes/cards";
 
 export type Session = {
   user: { id: string; hasPhone: boolean; phoneMasked?: string; wechat: boolean };

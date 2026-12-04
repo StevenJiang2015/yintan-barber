@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { env } from "@/lib/env";
-import { fail, handle, parseBody } from "@/lib/http";
-import { merchantAccess } from "@/lib/merchant";
-import { transition } from "@/lib/booking/service";
-import { handlers } from "@/lib/booking/handlers";
-import { processDueJobs } from "@/lib/jobs";
+import { env } from "@/core/env";
+import { fail, handle, parseBody } from "@/core/http";
+import { merchantAccess } from "@/scenes/haircut/domain/merchant";
+import { transition } from "@/scenes/haircut/domain/booking";
+import { haircutJobHandlers } from "@/scenes/haircut/domain/handlers";
+import { runDueJobs } from "@/scenes";
 
 /** 演示“快进”：立即触发到店提醒 / 自动完成 / 超时过期（仅 DEMO_MODE=true 开放） */
 export const POST = handle(async (req: Request) => {
@@ -16,8 +16,8 @@ export const POST = handle(async (req: Request) => {
   );
   const access = await merchantAccess(bookingId, t);
   if (!access.ok) throw fail(403, "forbidden", "无权操作");
-  if (step === "remind") await handlers.remind_user({ bookingId, kind: "2h" });
+  if (step === "remind") await haircutJobHandlers.remind_user({ bookingId, kind: "2h" });
   else await transition(bookingId, step, "system");
-  await processDueJobs();
+  await runDueJobs();
   return NextResponse.json({ ok: true });
 });

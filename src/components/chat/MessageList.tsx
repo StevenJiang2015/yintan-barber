@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChatMessage } from "@/lib/cards";
+import type { ChatMessage } from "@/scenes/cards";
 import CardView from "../cards/CardView";
 import type { CardHandlers } from "../cards/types";
 

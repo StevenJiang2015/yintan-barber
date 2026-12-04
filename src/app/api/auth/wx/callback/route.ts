@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/lib/db";
-import { codeToOpenid } from "@/lib/adapters/wechat";
-import { SESSION_COOKIE, sessionCookieOptions, signSession } from "@/lib/session";
+import { db } from "@/core/db";
+import { codeToOpenid } from "@/core/adapters/wechat";
+import { SESSION_COOKIE, sessionCookieOptions, signSession } from "@/core/session";
 
 /** 微信网页授权回调：code → openid → 用户 → 会话 Cookie → 回到原页面 */
 export async function GET(request: NextRequest) {

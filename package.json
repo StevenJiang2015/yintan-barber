@@ -15,6 +15,7 @@
     "db:seed": "prisma db seed",
     "cron:local": "node scripts/cron-local.mjs",
     "merchant:link": "tsx scripts/merchant-link.ts",
+    "test:scene": "tsx --test scripts/scene.test.ts",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { handle, parseBody, rateLimit } from "@/lib/http";
-import { getOrCreateUser } from "@/lib/session";
-import { sendSmsCode } from "@/lib/booking/service";
+import { handle, parseBody, rateLimit } from "@/core/http";
+import { getOrCreateUser } from "@/core/session";
+import { sendSmsCode } from "@/core/phone";
 
 export const POST = handle(async (req: Request) => {
   const { phone } = await parseBody(req, z.object({ phone: z.string().regex(/^1[3-9]\d{9}$/, "请输入正确的手机号") }));

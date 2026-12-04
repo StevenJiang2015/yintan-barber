@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { env } from "@/lib/env";
-import { oauthUrl, wechatEnabled } from "@/lib/adapters/wechat";
+import { env } from "@/core/env";
+import { oauthUrl, wechatEnabled } from "@/core/adapters/wechat";
 
 /** 跳转微信网页授权。state 只放随机串（微信限制 128 字节），回跳地址存在短期 Cookie 中 */
 export async function GET(request: NextRequest) {

@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/lib/db";
-import { handle } from "@/lib/http";
-import { getShop } from "@/lib/shop";
-import { toStyleItem } from "@/lib/agent/tools";
+import { db } from "@/core/db";
+import { handle } from "@/core/http";
+import { getShop } from "@/scenes/haircut/domain/shop";
+import { toStyleItem } from "@/scenes/haircut/tools";
 
 /** 图库数据（确定性接口，不经过 AI） */
 export const GET = handle(async (req: NextRequest) => {

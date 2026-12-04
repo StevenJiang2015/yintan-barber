@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { Card, ChatAction, ChatMessage, StreamEvent, StyleItem } from "@/lib/cards";
+import type { Card, ChatAction, ChatMessage, StreamEvent, StyleItem } from "@/scenes/cards";
 import { api, ApiError, streamChat, type Session } from "../api";
 import type { CardHandlers } from "../cards/types";
-import { StatusPill } from "../cards/BookingCards";
+import { StatusPill } from "@/scenes/haircut/ui/BookingCards";
 import MerchantPanel from "../merchant/MerchantPanel";
 import Composer from "./Composer";
 import MessageList from "./MessageList";

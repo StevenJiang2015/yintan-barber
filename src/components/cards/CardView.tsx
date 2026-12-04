@@ -1,31 +1,14 @@
 "use client";
 
-import type { Card } from "@/lib/cards";
-import { AreaCard, BookingStatusCard, ConfirmCard, ReviewCard } from "./BookingCards";
-import { NoticeCard, ShopCard } from "./MiscCards";
-import { PickedStyle, StylesCard } from "./StyleCards";
+import { isCommonCard } from "@/core/cards";
+import type { Card } from "@/scenes/cards";
+import { sceneCardRenderers } from "@/scenes/ui";
+import { NoticeCard } from "./NoticeCard";
 import type { CardHandlers } from "./types";
 
-/** 按 type 分发卡片组件；未知类型降级为空（前后端版本不一致时不崩溃） */
+/** 核心通用卡片直接渲染；其余按 type 查场景渲染器注册表；未知类型静默忽略（前后端版本不一致时不崩溃） */
 export default function CardView({ card, h }: { card: Card; h: CardHandlers }) {
-  switch (card.type) {
-    case "styles":
-      return <StylesCard card={card} h={h} />;
-    case "picked_style":
-      return <PickedStyle style={card.style} />;
-    case "shop":
-      return <ShopCard card={card} />;
-    case "booking_confirm":
-      return <ConfirmCard card={card} h={h} />;
-    case "notice":
-      return <NoticeCard card={card} h={h} />;
-    case "booking_status":
-      return <BookingStatusCard card={card} h={h} />;
-    case "review":
-      return <ReviewCard card={card} h={h} />;
-    case "area":
-      return <AreaCard card={card} h={h} />;
-    default:
-      return null;
-  }
+  if (isCommonCard(card)) return <NoticeCard card={card} h={h} />;
+  const Renderer = sceneCardRenderers[card.type];
+  return Renderer ? <Renderer card={card} h={h} /> : null;
 }

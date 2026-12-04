@@ -17,7 +17,7 @@
 | 可用性 / 降级 | ★★★★☆ | 确定性通道（按钮、卡片）不依赖大模型；LLM 失败自动降级为规则引擎 |
 | 可移植性 | ★★★★☆ | Vercel 与阿里云同一份代码；外部依赖全部经适配器；只用标准 PG 能力 |
 | 前端交互 | ★★★★☆ | 卡片协议清晰；流式输出；图库全屏层不丢对话状态 |
-| 场景可复用性 | ★★☆☆☆ | 工具、规则引擎、卡片都写死在理发场景里，还没有“场景插件”抽象 |
+| 场景可复用性 | ★★★★★ | 核心层 `src/core/` 与场景 `src/scenes/haircut/` 完全分离，依赖方向由 ESLint 强制；任务、卡片渲染、令牌、对话均按场景注册/隔离 |
 | AI 质量保障 | ★★☆☆☆ | 冒烟测试只覆盖规则引擎；没有大模型行为评测集 |
 | 可观测性 | ★★☆☆☆ | 只有控制台日志 + `NotifyLog`；没有工具调用轨迹、Token、耗时统计 |
 | 合规与安全 | ★★★☆☆ | 签名、限流、隐私同意已有；内容安全、正式短信仍是占位实现 |
@@ -34,13 +34,13 @@
 
 - AI 的能力上限由**工具清单**决定，而不是由提示词约束。没有写操作工具，AI 就不可能下单、改单、退款。
 - 提案用 HMAC 令牌封装全部业务参数（时间、项目、价格、用户），有效期 10 分钟。确认接口只读令牌，不接收前端传来的价格或时间。
-- 对应代码：[tools.ts](../src/lib/agent/tools.ts)、[service.ts](../src/lib/booking/service.ts) 中的 `proposeBooking` / `createBooking`、[tokens.ts](../src/lib/tokens.ts)。
+- 对应代码：[tool.ts](../src/core/agent/tool.ts)、[scenes/haircut/tools.ts](../src/scenes/haircut/tools.ts)、[booking.ts](../src/scenes/haircut/domain/booking.ts) 中的 `proposeBooking` / `createBooking`、[tokens.ts](../src/scenes/haircut/domain/tokens.ts)。
 
 ### 2. 卡片由工具生成，模型只拿摘要
 
 - 工具返回 `{ result, cards, suggestions }`：`result` 是给模型看的精简文本，`cards` 直接推给前端。
 - 价格、图片、时段都来自数据库，模型没有机会“改写”卡片内容，也节省 Token。
-- 卡片类型是前后端共享的 TypeScript 联合类型（[cards.ts](../src/lib/cards.ts)），前端遇到未知类型时直接忽略，不会崩溃。
+- 卡片类型分两层：核心通用卡片（[core/cards.ts](../src/core/cards.ts)）+ 场景卡片（[haircut/cards.ts](../src/scenes/haircut/cards.ts)）。前端按 `type` 查渲染器注册表（[scenes/ui.ts](../src/scenes/ui.ts)），未知类型直接忽略，不会崩溃。
 
 ### 3. 双通道：确定性通道 + AI 通道
 
@@ -72,10 +72,13 @@
 
 ## 三、当前实现的不足与风险（按优先级）
 
-| 优先级 | 问题 | 影响 | 建议 |
+| 优先级 | 问题 | 影响 | 建议 / 状态 |
 |---|---|---|---|
-| P0 | **场景逻辑与通用框架耦合**：工具、提示词、规则引擎、卡片都写死理发业务 | 做第二个场景时只能复制粘贴 | 先抽象 `Scene` 接口（见第五节），再开始新场景 |
-| P0 | **工具参数 schema 写了两遍**：zod 校验一份，给模型的 JSON Schema 手写一份（[tools.ts](../src/lib/agent/tools.ts)） | 改了一处忘了另一处，模型传参与校验不一致 | 只定义 zod，用 `z.toJSONSchema()` 自动生成工具定义 |
+| ✅ P0 | **场景逻辑与通用框架耦合** | 做第二个场景时只能复制粘贴 | **已处理**：抽象 `Scene` 与 `WorkflowSpec`（[scene.ts](../src/core/scene.ts)、[workflow.ts](../src/core/workflow.ts)），理发业务全部收敛至 [src/scenes/haircut/](../src/scenes/haircut) |
+| ✅ P0 | **核心反向依赖场景**（`lib/booking`、`lib/cards` 引用理发代码，形成循环） | 抽象会被第二个场景破坏 | **已处理**：`lib` 重命名为 `core`；业务代码迁入场景；ESLint 禁止 `core` 引用 `scenes/components/app`，并禁止场景互相引用 |
+| ✅ P1 | **任务类型、令牌载荷、卡片类型写死在核心** | 新场景要改核心代码 | **已处理**：任务处理器注册表（`<sceneId>.<name>`）；通用 `signToken(purpose, payload)`；前端卡片渲染器注册表 |
+| ✅ P1 | **一个用户只有一个对话**；`/api/chat` 写死默认场景 | 多场景草稿互相覆盖 | **已处理**：`Conversation` 唯一键改为 `(userId, sceneId)`；对话接口按 `scene` 参数选择场景 |
+| ✅ P0 | **工具参数 schema 写了两遍** | 改了一处忘了另一处，模型传参与校验不一致 | **已处理**：[tool.ts](../src/core/agent/tool.ts) `defineTool` 以单一 Zod schema 自动导出 JSON Schema 并统一校验 |
 | P1 | **没有大模型评测集**：冒烟测试只覆盖 `LLM_MODE=mock` | 改提示词或换模型后，无法判断是否变差 | 建 30–50 条真实对话用例，断言“调用了哪些工具、参数是什么、有没有编造价格” |
 | P1 | **LLM 中途失败的降级会重复输出**：已流式输出部分文字后再降级，规则引擎的回复会接在后面（`runText`） | 用户看到半句 + 一段新回复 | 失败时先发 `reset` 事件让前端清空本轮，再降级 |
 | P1 | **规则引擎与 LLM 行为可能不一致**：两套逻辑各自理解用户意图 | 演示时一个样，上线后另一个样 | 规则引擎只保留“降级兜底”定位，长期以 LLM + 评测集为准 |
@@ -84,7 +87,7 @@
 | P2 | **可观测性不足**：没有记录每轮的工具调用、Token、耗时、降级原因 | 无法定位“AI 为什么这么回答”，也无法核算成本 | 增加 `AgentTrace` 表或接入阿里云 SLS |
 | P2 | **进程内限流**、**15 秒轮询**获取新事件 | 多实例下限流失效；状态更新有延迟 | 生产换数据库/Redis 限流；需要实时性时再上 SSE 长连接 |
 | P2 | **内容安全、正式短信仍是占位** | 不能正式上线 | 见 [ARCHITECTURE.md](./ARCHITECTURE.md) 第 7 节 |
-| P3 | 解析函数（日期、时间、人数）没有单元测试 | 回归风险 | 为 [parse.ts](../src/lib/agent/parse.ts) 补表驱动单测 |
+| P3 | 解析函数（日期、时间、人数）单测覆盖仍较少（已覆盖时间解析的场景参数） | 回归风险 | 为 [parse.ts](../src/core/agent/parse.ts) 补表驱动单测 |
 
 ---
 
@@ -139,58 +142,62 @@ flowchart TB
 
 ## 五、脚手架建议
 
-### 5.1 目录结构
+> 本节已在本仓库落地，不再是草图。详细目录、依赖规则与新增场景步骤见 [ARCHITECTURE.md 第 3 节](./ARCHITECTURE.md)。
+
+### 5.1 目录结构（已实现）
 
 ```
 src/
-├── core/                       # 通用，跨场景复用
-│   ├── agent/                  runner.ts（工具循环·流式·降级）、trace.ts、llm.ts
-│   ├── cards/                  protocol.ts（通用卡片：notice / confirm / status / quick）
-│   ├── workflow/               state-machine.ts（transition 模板）、proposal.ts（签名提案）
-│   ├── jobs/                   queue.ts（Job 表 + SKIP LOCKED）、tick.ts
-│   ├── adapters/               llm / wechat / sms / storage / moderation / notifier
-│   ├── identity/               session.ts、phone-binding.ts、roles.ts
-│   └── http/                   handle / parseBody / rateLimit
+├── core/                       # 核心：与场景无关，ESLint 禁止它引用 scenes / components / app
+│   ├── scene.ts                Scene 插件契约 + defineScene
+│   ├── workflow.ts             通用状态机引擎 runWorkflowTransition
+│   ├── jobs.ts                 任务队列 + 处理器注册（"<sceneId>.<name>"）
+│   ├── conversation.ts         对话按 (用户, 场景) 隔离
+│   ├── cards.ts                通用卡片 notice + 泛型消息/流事件
+│   ├── tokens.ts  phone.ts  session.ts  http.ts  env.ts  db.ts  time.ts  images.ts
+│   ├── agent/                  chat.ts（对话管线）、runner.ts（工具循环·降级）、tool.ts（defineTool）、parse.ts
+│   └── adapters/               wechat / sms / notifier / moderation
 ├── scenes/
-│   ├── haircut/                # 当前理发场景迁移到这里
-│   │   ├── index.ts            导出 Scene 定义
-│   │   ├── prompt.ts  tools.ts  cards.ts  workflow.ts  notify.ts  fallback.ts
-│   │   └── evals/*.json        该场景的 AI 评测用例
-│   └── cleaning/ ...           # 新场景按同样结构新增
-├── app/                        # 页面与 Route Handlers 只做“胶水”
-└── components/cards/           # 通用卡片 + 场景卡片按 type 注册
+│   ├── index.ts                服务端注册表：withScene、resolveSceneId、jobHandlers、runDueJobs
+│   ├── cards.ts  ui.ts         前端卡片联合类型、卡片渲染器注册表
+│   └── haircut/                理发场景：index、cards、prompt、tools、fallback、workflow、domain/、ui/
+├── components/                 页面外壳与通用 UI（NoticeCard、CardView 按 type 分发）
+└── app/                        页面与 Route Handlers（胶水）
 ```
 
-### 5.2 场景插件接口（草图）
+### 5.2 场景插件接口（已实现，节选自 [scene.ts](../src/core/scene.ts)、[tool.ts](../src/core/agent/tool.ts)、[workflow.ts](../src/core/workflow.ts)）
 
 ```ts
-import type { z } from "zod";
+export type ToolKind = "read" | "propose"; // 刻意不提供 "write"，defineTool 运行时也会拒绝
 
-export type ToolKind = "read" | "propose"; // 刻意不提供 "write"
+export function defineTool<S extends z.ZodType, Ctx, TCard>(spec: {
+  name: string; description: string; kind: ToolKind;
+  schema: S;                                   // 唯一来源：服务端校验 + 自动导出 JSON Schema
+  run: (ctx: Ctx, args: z.infer<S>) => Promise<{ result: unknown; cards?: TCard[]; suggestions?: string[] }>;
+}): ToolDef<Ctx, TCard>;
 
-export interface ToolSpec<A, Ctx> {
-  name: string;
-  description: string;
-  kind: ToolKind;
-  schema: z.ZodType<A>;                       // 唯一来源：校验 + 生成 JSON Schema
-  run(ctx: Ctx, args: A): Promise<{ result: unknown; cards?: Card[]; suggestions?: string[] }>;
+export interface Scene<Ctx, TSlots, TAction, TCard> {
+  id: string;                                  // "haircut"，也是任务前缀与对话隔离键
+  actionSchema: z.ZodType<TAction>;            // 按钮 / 卡片动作
+  tools: readonly ToolDef<Ctx, TCard>[];
+  jobHandlers?: Record<string, JobHandler>;    // 异步任务处理器
+  loadContext(user, slots): Promise<Ctx>;
+  systemPrompt(ctx): string;
+  formatCardForLLM(card): string;
+  userMessageForAction(action): Promise<{ content?; cards? }>;
+  interceptText?(ctx, text, out): Promise<boolean>;
+  runAction(ctx, action, out): Promise<void>;  // 确定性通道
+  runFallback(ctx, text, out): Promise<void>;  // 规则兜底 / LLM 降级
 }
 
-export interface Scene<Ctx, Status extends string, Action extends string> {
-  id: string;                                  // "haircut"
-  systemPrompt(ctx: Ctx): string;
-  tools: ToolSpec<unknown, Ctx>[];
-  quickActions: Record<string, (ctx: Ctx) => Promise<Turn>>;   // 确定性通道
-  fallback?: (ctx: Ctx, text: string) => Promise<Turn>;        // LLM 故障兜底
-  workflow: {
-    rules: Record<Action, { from: Status[]; to: Status; actors: Actor[] }>;
-    effects(tx: Tx, action: Action, entity: unknown): Promise<void>;   // 只能写 Job / 事件
-  };
-  notify: Record<string, (entity: unknown) => NotifyMessage>;
+export interface WorkflowSpec<Status, Action, Entity, Tx, Opts> {
+  rules: Record<Action, { from: Status[]; to: Status; actors: Actor[] }>;
+  guard?(entity, action, actor, opts): void;
+  effects(tx, action, entity, opts): Promise<void>;  // 只能写 Job / 事件消息
 }
 ```
 
-运行器做三件事：用 `z.toJSONSchema(tool.schema)` 生成工具定义；按 `kind` 做白名单检查；记录每次调用轨迹。
+核心运行器负责：用 `z.toJSONSchema()` 生成工具定义、按 `kind` 做白名单检查、工具循环与流式输出、LLM 失败时降级到 `runFallback`。
 
 ### 5.3 新场景落地清单（以“保洁上门”为例）
 
@@ -202,6 +209,7 @@ export interface Scene<Ctx, Status extends string, Action extends string> {
 6. **写评测用例**：20 条以上真实说法，断言工具调用和参数。
 7. **写通知文案映射**：`{event → title/detail/url}`，渠道适配器不动。
 8. **端到端冒烟测试**：复用 `scripts/smoke.mjs` 的模式，覆盖并发、越权、超时。
+9. **注册场景**：`src/scenes/index.ts` 加一行、`src/scenes/cards.ts` 并入卡片类型、`src/scenes/ui.ts` 合并渲染器；ESLint 场景隔离规则会自动覆盖新目录。
 
 ---
 
@@ -272,8 +280,8 @@ export interface Scene<Ctx, Status extends string, Action extends string> {
 
 | 阶段 | 目标 | 关键动作 |
 |---|---|---|
-| L0（当前） | 单场景跑通闭环 | 已完成：理发预约 MVP |
-| L1 | 可复制 | 抽象 `Scene` 接口；zod 单一 schema；AI 评测集；`AgentTrace`；通知去重 |
+| L0 | 单场景跑通闭环 | ✅ 已完成：理发预约 MVP |
+| L1（进行中） | 可复制 | ✅ `Scene` 接口与 `core/scenes` 分层（ESLint 强制）；✅ zod 单一 schema；✅ 任务/卡片/令牌/对话按场景注册与隔离；⬜ AI 评测集；⬜ `AgentTrace`；⬜ 通知去重 |
 | L2 | 多场景平台 | 多店铺 / 多服务商；场景路由（一个入口识别用户要理发还是保洁）；统一用户中心与订单中心 |
 | L3 | 主动式 Agent | 基于历史订单的提醒与推荐（如“上次理发已满 4 周”）；跨场景组合（旅居 = 租房 + 保洁）；仍然坚持“AI 提议、用户确认” |
 
@@ -283,4 +291,4 @@ export interface Scene<Ctx, Status extends string, Action extends string> {
 
 1. **最重要的经验**：可靠性来自架构，而不是提示词。只要 AI 拿不到写操作工具、关键参数由服务端签名、正确性由数据库保证，模型再怎么出错，也只会影响“说得好不好”，不会影响“做得对不对”。
 2. **最划算的设计**：确定性通道 + 卡片点选。它同时降低了成本、延迟和出错率，还让系统在 AI 故障时依然可用。
-3. **最需要补的短板**：场景抽象、AI 评测、可观测性。建议在开始第二个场景之前，先用 1–2 周完成第七节的 L1，把本仓库升级为真正的脚手架。
+3. **最需要补的短板**：场景抽象已完成（`src/core` + `src/scenes`），剩下 AI 评测与可观测性。建议在第二个场景上线前补齐 L1 的剩余三项。

@@ -1,5 +1,5 @@
 import { NextResponse, connection } from "next/server";
-import { db } from "@/lib/db";
+import { db } from "@/core/db";
 
 /** 健康检查：数据库连通 + 会话时区必须为 UTC（@prisma/adapter-pg 的前提，否则预约时间会偏移） */
 export async function GET() {

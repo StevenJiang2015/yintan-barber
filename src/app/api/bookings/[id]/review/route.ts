@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { fail, handle, parseBody } from "@/lib/http";
-import { getSessionUser } from "@/lib/session";
-import { appendMessage, getConversation, saveSlots, type Slots } from "@/lib/conversation";
+import { db } from "@/core/db";
+import { fail, handle, parseBody } from "@/core/http";
+import { getSessionUser } from "@/core/session";
+import { appendMessage, getConversation, saveSlots } from "@/core/conversation";
+import { HAIRCUT_SCENE_ID, type HaircutSlots } from "@/scenes/haircut/cards";
 
 /** 星级评价（按钮一键写库）；随后 AI 追问一句感受，下一条消息记为评价内容 */
 export const POST = handle(async (req: Request, ctx: RouteContext<"/api/bookings/[id]/review">) => {
@@ -16,8 +17,8 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/bookings
   if (booking.review) throw fail(409, "reviewed", "已经评价过啦");
 
   await db.review.create({ data: { bookingId: id, rating } });
-  const conv = await getConversation(user.id);
-  await saveSlots(conv.id, { ...((conv.slots ?? {}) as Slots), reviewBookingId: id });
+  const conv = await getConversation(user.id, HAIRCUT_SCENE_ID);
+  await saveSlots(conv.id, { ...((conv.slots ?? {}) as HaircutSlots), reviewBookingId: id });
   await appendMessage(conv.id, {
     role: "assistant",
     content: rating >= 4 ? `谢谢你的 ${rating} 星好评！方便说说这次哪里最满意吗？` : `谢谢你的 ${rating} 星反馈，哪里没做好？我们一定改进。`,

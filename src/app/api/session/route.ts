@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { env } from "@/lib/env";
-import { handle } from "@/lib/http";
-import { imageUrl } from "@/lib/images";
-import { isShopOwner } from "@/lib/merchant";
-import { getOrCreateUser } from "@/lib/session";
-import { getShop, toShopInfo } from "@/lib/shop";
-import { bookingInclude, maskPhone, toBookingView } from "@/lib/booking/view";
+import { db } from "@/core/db";
+import { env } from "@/core/env";
+import { handle } from "@/core/http";
+import { imageUrl } from "@/core/images";
+import { isShopOwner } from "@/scenes/haircut/domain/merchant";
+import { getOrCreateUser } from "@/core/session";
+import { getShop, toShopInfo } from "@/scenes/haircut/domain/shop";
+import { maskPhone } from "@/core/phone";
+import { bookingInclude, toBookingView } from "@/scenes/haircut/domain/view";
 
 type Banner = { kind: "style" | "shop"; image: string; styleId?: string; title?: string };
 

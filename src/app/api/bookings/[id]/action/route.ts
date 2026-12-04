@@ -1,14 +1,15 @@
 import { NextResponse, after } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { fail, handle, parseBody } from "@/lib/http";
-import { getSessionUser } from "@/lib/session";
-import { merchantAccess } from "@/lib/merchant";
-import { transition } from "@/lib/booking/service";
-import { processDueJobs } from "@/lib/jobs";
+import { db } from "@/core/db";
+import { fail, handle, parseBody } from "@/core/http";
+import { getSessionUser } from "@/core/session";
+import { merchantAccess } from "@/scenes/haircut/domain/merchant";
+import { transition } from "@/scenes/haircut/domain/booking";
+import { runDueJobs } from "@/scenes";
+import { API_BOOKING_ACTIONS } from "@/scenes/haircut/workflow";
 
 const body = z.object({
-  action: z.enum(["confirm", "reject", "complete", "no_show", "cancel"]),
+  action: z.enum(API_BOOKING_ACTIONS),
   t: z.string().optional(),
   reason: z.string().max(50).optional(),
 });
@@ -30,6 +31,6 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/bookings
     if (!access.ok) throw fail(403, "forbidden", "请使用店主微信打开商家链接");
     view = await transition(id, input.action, "merchant", { reason: input.reason });
   }
-  after(() => processDueJobs());
+  after(() => runDueJobs());
   return NextResponse.json({ booking: view });
 });

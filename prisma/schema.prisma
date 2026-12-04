@@ -1,4 +1,5 @@
-// 理发预约 MVP 数据模型。时间字段统一 timestamptz；业务时区 Asia/Shanghai。
+// 银滩 AI 服务平台数据模型。时间字段统一 timestamptz；业务时区 Asia/Shanghai。
+// 分为两段：【核心】跨场景通用模型（src/core 使用）；【场景：理发预约】仅 src/scenes/haircut 使用。
 // 注意：预约时段防重叠的排他约束（EXCLUDE USING gist）写在迁移 SQL 中，Prisma schema 无法表达。
 
 generator client {
@@ -10,15 +11,19 @@ datasource db {
   provider = "postgresql"
 }
 
+// ═══════════════════════ 【核心】身份 ═══════════════════════
+
 model User {
-  id           String        @id @default(cuid())
-  openid       String?       @unique // 服务号/测试号 openid；非微信环境为空（匿名）
-  phone        String? // 预约时短信验证后绑定
-  nickname     String?
-  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
-  bookings     Booking[]
-  conversation Conversation?
+  id            String         @id @default(cuid())
+  openid        String?        @unique // 服务号/测试号 openid；非微信环境为空（匿名）
+  phone         String? // 预约时短信验证后绑定
+  nickname      String?
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  bookings      Booking[]
+  conversations Conversation[]
 }
+
+// ═══════════════════════ 【场景：理发预约】src/scenes/haircut ═══════════════════════
 
 model Shop {
   id                String    @id
@@ -152,15 +157,22 @@ model Review {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
+// ═══════════════════════ 【核心】对话、任务、通知、验证码、微信令牌 ═══════════════════════
+
+/// 对话按 (用户, 场景) 隔离：同一用户在不同场景的草稿槽位与消息互不影响
 model Conversation {
   id        String    @id @default(cuid())
-  userId    String    @unique
+  userId    String
   user      User      @relation(fields: [userId], references: [id])
-  /// 对话中已提取的预约参数（styleId / date / time / people / remark）及小状态
+  /// 场景 id（src/scenes 注册表中的 id，如 haircut）
+  sceneId   String    @default("haircut")
+  /// 场景对话槽位（结构由场景定义，如理发：styleId / date / time / people / remark）
   slots     Json      @default("{}")
   summary   String?
   updatedAt DateTime  @updatedAt @db.Timestamptz(3)
   messages  Message[]
+
+  @@unique([userId, sceneId])
 }
 
 model Message {
@@ -170,7 +182,7 @@ model Message {
   /// user | assistant | event
   role           String
   content        String?
-  /// 卡片数组（见 src/lib/cards.ts）
+  /// 卡片数组（通用卡片见 src/core/cards.ts，场景卡片见 src/scenes/<scene>/cards.ts）
   cards          Json?
   /// 快捷回复选项等
   meta           Json?
@@ -187,7 +199,7 @@ enum JobStatus {
   CANCELLED
 }
 
-/// 可移植异步任务表（替代 pg-boss）：Vercel 与阿里云通用
+/// 可移植异步任务表（替代 pg-boss）：Vercel 与阿里云通用。type 形如 "<sceneId>.<name>"（如 haircut.notify）
 model Job {
   id        String    @id @default(cuid())
   type      String

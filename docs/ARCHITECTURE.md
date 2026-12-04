@@ -69,9 +69,13 @@ flowchart TB
     TICK["/api/cron/tick"]
     WXCB["/api/wechat、/api/auth/wx/*"]
   end
-  subgraph CORE["src/lib"]
-    AG["agent：规则引擎 / 通义千问 + 只读工具"]
-    WF["booking：状态机 · 可用时段 · 提案令牌"]
+  subgraph SCENE["src/scenes/haircut（场景插件）"]
+    ST["tools · prompt · fallback<br/>只读工具 / 规则兜底"]
+    WF["workflow · domain<br/>状态规则 · 可用时段 · 提案令牌"]
+  end
+  subgraph CORE["src/core（与场景无关）"]
+    AG["agent：对话管线 · 工具循环 · 降级"]
+    SM["workflow：通用状态机引擎"]
     JOB["jobs：Job 表 + SKIP LOCKED"]
     AD["adapters：wechat · sms · notifier · moderation"]
   end
@@ -80,8 +84,9 @@ flowchart TB
   OSS["OSS（发型图）"]
 
   M --> P1
-  P1 <--> CHAT --> AG --> WF
-  P1 --> BIZ --> WF --> JOB
+  P1 <--> CHAT --> AG --> ST --> WF
+  P1 --> BIZ --> WF --> SM
+  WF --> JOB
   P2 -->|选中带回| P1
   TICK --> JOB --> AD --> T
   AG -.-> LLM
@@ -113,46 +118,78 @@ flowchart TB
 
 ---
 
-## 3. 目录结构
+## 3. 目录结构与分层
+
+### 3.1 目录结构
 
 ```
 src/
-├── app/
-│   ├── page.tsx                      页面1（Suspense 外壳 → ChatApp）
-│   ├── gallery/page.tsx              页面2：直接打开或分享时的完整页
-│   ├── @overlay/(.)gallery/page.tsx  页面2：从对话进入时的全屏层（拦截路由）
-│   ├── @overlay/default.tsx
-│   └── api/
-│       ├── session/                  启动数据（匿名用户、店铺、进行中的预约）
-│       ├── chat/  chat/history/      Agent 流式对话 / 历史与新消息轮询
-│       ├── styles/                   图库数据
-│       ├── sms/send/                 验证码
-│       ├── bookings/                 创建预约（只接受签名提案令牌）
-│       ├── bookings/[id]/            详情（用户或商家视图）/ PATCH 片区
-│       ├── bookings/[id]/action/     confirm|reject|complete|no_show|cancel
-│       ├── bookings/[id]/review/     星级评价
-│       ├── merchant/bind|bookings/   店主绑定 / 工作台列表
-│       ├── cron/tick/                定时任务入口
-│       ├── demo/fastforward/         演示快进（仅 DEMO_MODE）
-│       ├── auth/wx/login|callback/   微信网页授权（snsapi_base）
-│       ├── wechat/                   公众号服务器回调（关注、消息 → 引导链接）
-│       ├── placeholder/              内置 SVG 占位图
-│       └── health/                   健康检查（数据库 + UTC 时区）
+├── core/                             【核心】与业务场景无关，可原样复用到租房、保洁、维修等场景
+│   ├── scene.ts                      场景插件契约 Scene + defineScene（校验 id、工具名、工具类型）
+│   ├── workflow.ts                   通用状态机引擎 runWorkflowTransition（权限 → 行锁 → 状态校验 → 守卫 → 持久化 → 副作用）
+│   ├── jobs.ts                       任务队列：enqueue / cancelJobs / processDueJobs(handlers) / buildJobHandlers
+│   ├── conversation.ts               对话与消息（按 用户 + 场景 隔离）、事件消息
+│   ├── cards.ts                      通用卡片 CommonCard（notice）与泛型 ChatMessage / StreamEvent
+│   ├── tokens.ts                     通用 HMAC 业务令牌 signToken(purpose, payload) / verifyToken
+│   ├── phone.ts                      手机号验证码发送、校验、绑定、打码
+│   ├── session.ts  http.ts  env.ts  db.ts  time.ts  images.ts
+│   ├── agent/
+│   │   ├── chat.ts                   通用对话管线 handleChatTurn（限流 · 内容安全 · 动作校验 · 流式 · 入库）
+│   │   ├── runner.ts                 确定性通道 / 大模型工具循环 / 降级规则引擎
+│   │   ├── tool.ts                   defineTool：单一 Zod 定义 → 服务端校验 + 自动导出 JSON Schema
+│   │   └── parse.ts                  中文日期/时间/人数解析（场景规则通过参数传入）
+│   └── adapters/                     wechat.ts、sms.ts、notifier.ts、moderation.ts
+├── scenes/                           【场景】每个业务一个目录
+│   ├── index.ts                      服务端注册表：withScene / resolveSceneId / jobHandlers / runDueJobs
+│   ├── cards.ts                      前端用的卡片联合类型（客户端安全）
+│   ├── ui.ts                         前端卡片渲染器注册表
+│   └── haircut/                      理发预约场景
+│       ├── index.ts                  组装 haircutScene（工具、提示词、动作、任务处理器……）
+│       ├── cards.ts                  场景 id、卡片、动作 schema、对话槽位（客户端安全）
+│       ├── prompt.ts  tools.ts  fallback.ts
+│       ├── workflow.ts               状态转换规则、守卫、事务副作用、通知文案
+│       ├── domain/                   业务实现：booking（提案·创建·状态流转）、availability、notify、handlers、
+│       │                             jobs（任务名与入队封装）、tokens（提案/商家/绑定令牌）、shop、merchant、view
+│       └── ui/                       场景卡片组件与渲染器映射（CardView.tsx）
+├── components/                       页面外壳与通用 UI：chat/（对话页）、cards/（NoticeCard、CardView、类型）、gallery/、merchant/
+├── app/                              页面与 Route Handlers（只做“胶水”：鉴权、取参数、调用核心或场景）
+│   ├── page.tsx  gallery/page.tsx  @overlay/(.)gallery/page.tsx
+│   └── api/  session · chat · chat/history · styles · sms/send · bookings/* · merchant/* · cron/tick
+│             demo/fastforward · auth/wx/* · wechat · placeholder · health
 ├── proxy.ts                          微信内首次访问 → 网页授权
-├── components/  chat/ cards/ gallery/ merchant/
-├── lib/
-│   ├── agent/      tools.ts（只读工具 + 卡片）、runner.ts（确定性通道 / 规则引擎 / LLM）、parse.ts
-│   ├── booking/    service.ts（提案·创建·状态机·验证码）、availability.ts、notify.ts、handlers.ts、view.ts
-│   ├── adapters/   wechat.ts、sms.ts、notifier.ts、moderation.ts
-│   ├── jobs.ts  conversation.ts  session.ts  tokens.ts  time.ts  cards.ts  env.ts ...
 └── generated/prisma/                 Prisma Client（生成，不入库）
-prisma/   schema.prisma、migrations/、seed.ts
-scripts/  db-local.mjs、cron-local.mjs、merchant-link.ts、smoke.mjs
+prisma/   schema.prisma（分【核心】与【场景】两段）、migrations/、seed.ts
+scripts/  db-local.mjs、cron-local.mjs、merchant-link.ts、scene.test.ts、smoke.mjs
 deploy/   nginx/default.conf
 Dockerfile  docker-compose.yml  vercel.json
 ```
 
-如果以后扩展到租房、保洁、维修等场景，**卡片协议、Agent 运行器、状态机模式、Job 表和通知适配器**都可以复用。主要需要新增的是场景对应的 `tools`、`cards` 和 `booking` 规则。
+### 3.2 分层与依赖规则（ESLint 强制）
+
+```
+app/ ──► scenes/ ──► core/
+  │         ▲          ▲
+  └──► components/ ────┘
+```
+
+| 规则 | 说明 | 如何保证 |
+|---|---|---|
+| `core` 不能依赖 `scenes`、`components`、`app` | 核心只通过接口（`Scene`、`WorkflowSpec`、任务处理器表）被场景“注入”，不认识任何具体业务 | `eslint.config.mjs` 中的 `no-restricted-imports`，违反即 `npm run lint` 报错 |
+| 场景之间不能互相引用内部实现 | 例如保洁场景不能 `import "@/scenes/haircut/domain/..."`，共用能力应下沉到 `core` | ESLint 按 `src/scenes/*` 目录自动为每个场景生成规则，新增场景无需改配置 |
+| `scenes/<x>/cards.ts` 必须客户端安全 | 前端会引用它（卡片类型、动作 schema），不能引入数据库或 Node 模块 | 约定 + 构建时报错 |
+| 任务类型名带场景前缀 | 存库为 `"<sceneId>.<name>"`（如 `haircut.notify`），注册时自动加前缀并检查重名 | `buildJobHandlers` |
+| 对话按场景隔离 | `Conversation` 唯一键为 `(userId, sceneId)`；`/api/chat` 与 `/api/chat/history` 接受 `scene` 参数（缺省为默认场景），未知场景返回 400 | 数据库唯一约束 + `resolveSceneId` |
+
+### 3.3 新增一个场景的步骤（以“上门保洁”为例）
+
+1. 新建 `src/scenes/cleaning/`，按 `haircut/` 的结构写：`cards.ts`（场景 id、卡片、动作、槽位）、`prompt.ts`、`tools.ts`（只读 + 一个提案工具）、`fallback.ts`、`workflow.ts`（状态规则 + 副作用）、`domain/`、`ui/CardView.tsx`。
+2. 在 `index.ts` 用 `defineScene({...})` 组装，提供 `jobHandlers`。
+3. 注册：`src/scenes/index.ts` 的 `entries` 加一行；`src/scenes/cards.ts` 把卡片类型并入 `Card`；`src/scenes/ui.ts` 合并渲染器。
+4. 在 `schema.prisma` 的【场景】段新增业务表，用 `npm run db:migrate` 生成迁移；数据库层不变量（如同一保洁员同一时段不能接两单）写成约束。
+5. 前端入口传 `scene: "cleaning"`（对话请求体、`/api/chat/history?scene=cleaning`）。
+6. 在 `scripts/scene.test.ts` 补单测，复用 `scripts/smoke.mjs` 的模式写端到端测试。
+
+> 目前对话页外壳（`components/chat`、`gallery`、`merchant`）和部分路由（`/api/session`、`/api/bookings/*`、`/api/styles`）仍是理发场景专用的。做第二个场景时，按需把页面外壳参数化，或为新场景单独提供页面与路由。
 
 ---
 
@@ -178,7 +215,7 @@ Dockerfile  docker-compose.yml  vercel.json
 - **降级**：`LLM_MODE=dashscope` 时，如果调用失败或超时（20 秒），自动切换到规则引擎，并提示“已切换为快捷模式”。
 - **规则引擎（`LLM_MODE=mock`）**：没有 API Key 时，也能完整跑通演示。它能理解“明天下午3点两个人”“下周六三点半”“12月9号 15:00”“给老伴看看短发”等表达。
 
-### 4.2 卡片协议（前后端共享 `src/lib/cards.ts`）
+### 4.2 卡片协议（核心 `src/core/cards.ts` + 场景 `src/scenes/haircut/cards.ts`）
 
 `/api/chat` 返回 **NDJSON** 流，每行一条事件：
 
@@ -189,11 +226,15 @@ Dockerfile  docker-compose.yml  vercel.json
 {"t":"done","id":"<消息ID>"}
 ```
 
-共有 8 种卡片：`styles`、`picked_style`、`shop`、`booking_confirm`、`notice`、`booking_status`、`review`、`area`。
+共有 8 种卡片：
+- 核心通用卡片 1 种：`notice`（系统状态通知，带 `refId` 关联业务实体）。
+- 理发场景卡片 7 种：`styles`、`picked_style`、`shop`、`booking_confirm`、`booking_status`、`area`、`review`。
+
+前端 `components/cards/CardView.tsx` 先渲染通用卡片，其余按 `type` 查 `src/scenes/ui.ts` 的渲染器注册表；场景的渲染器映射用 `CardRendererMap<HaircutCard>` 声明，**漏写任何一种卡片类型都会编译报错**。
 
 卡片数据**由工具从数据库生成**，大模型拿到的只是精简后的结果文本。
 
-### 4.3 预约状态机（`src/lib/booking/service.ts`）
+### 4.3 预约状态机（规则 `src/scenes/haircut/workflow.ts`，引擎 `src/core/workflow.ts`）
 
 ```
 PENDING ──confirm(店家)──► CONFIRMED ──complete(店家/系统 +2h)──► COMPLETED → 评价
@@ -202,15 +243,17 @@ PENDING ──confirm(店家)──► CONFIRMED ──complete(店家/系统 +2
    └─cancel(用户)──► CANCELLED
 ```
 
-`transition()` 在同一个事务中完成以下操作：
+场景只声明三样东西（`haircutWorkflow: WorkflowSpec`）：**规则表**（`from` / `to` / 允许的执行者）、**守卫**（如开始前 2 小时内不能在线取消）、**事务内副作用**（写入或作废任务、在对话中追加通知）。
 
-1. 使用 `SELECT … FOR UPDATE` 加行锁。
-2. 校验当前状态和执行者是否允许转换。
-3. 更新预约状态。
-4. 写入 `BookingEvent`。
-5. 处理副作用：写入或作废 Job，并在用户对话中追加通知。
+`transition()`（`src/scenes/haircut/domain/booking.ts`）调用核心的 `runWorkflowTransition()`，在同一个事务中完成：
 
-**所有状态变化都只能通过这个函数完成。**
+1. 校验执行者是否有权执行该动作。
+2. 使用 `SELECT … FOR UPDATE` 加行锁并读取预约。
+3. 校验当前状态是否允许转换，执行守卫。
+4. 更新预约状态，写入 `BookingEvent`。
+5. 执行副作用。
+
+**所有状态变化都只能通过这个函数完成。** 新场景复用同一个引擎，只需写自己的规则表、守卫与副作用。
 
 ### 4.4 防超卖：数据库层强制保证
 
@@ -224,9 +267,11 @@ ALTER TABLE "Booking" ADD CONSTRAINT "booking_no_overlap"
 
 **MVP 简化**：一次预约占用 1 位理发师，时长 = 项目时长 × 人数。首期为 1 位默认理发师；增加理发师只需在 `Stylist` 表中插入数据，可约容量会自动增加。
 
-### 4.5 可移植的异步任务（`src/lib/jobs.ts`）
+### 4.5 可移植的异步任务（队列 `src/core/jobs.ts`，处理器 `src/scenes/haircut/domain/handlers.ts`）
 
-| 任务 | 时机 | 处理（执行前会重新读取状态，保证幂等） |
+任务类型存库时带场景前缀（如 `haircut.notify`）。核心的 `processDueJobs(handlers)` 不认识任何业务，处理器表由 `src/scenes/index.ts` 汇总各场景的 `jobHandlers` 生成（`runDueJobs()`）。
+
+| 任务（`haircut.*`） | 时机 | 处理（执行前会重新读取状态，保证幂等） |
 |---|---|---|
 | `notify` | 立即，由 `after()` 触发 | 店主：新预约、提醒、取消；用户：已提交、成功、拒绝、过期、提醒、评价邀请 |
 | `merchant_reminder` | 创建后 10 分钟 | 如果仍为 PENDING，再次提醒店主 |
@@ -260,7 +305,7 @@ ALTER TABLE "Booking" ADD CONSTRAINT "booking_no_overlap"
 - **时区**：`@prisma/adapter-pg` 默认数据库会话时区是 UTC。如果数据库默认时区是 `Asia/Shanghai` 或 `PRC`，**所有时间都会偏移 8 小时**。本地开发中已经复现过这个问题。处理方式：
   - 迁移 `db_timezone_utc` 把数据库默认时区设为 UTC。
   - `/api/health` 会检查时区，不是 UTC 时返回 500。
-  - 业务展示固定使用上海时间，见 `src/lib/time.ts`。
+  - 业务展示固定使用上海时间，见 `src/core/time.ts`。
 - **微信缓存 HTML**：`next.config.ts` 为 HTML 统一设置 `Cache-Control: no-cache`。
 - **字体**：没有使用 `next/font/google`，因为国内构建环境无法下载 Google Fonts；改用系统中文字体。
 - **流式输出**：Nginx 配置中，`/api/chat` 关闭了缓冲；响应头带 `X-Accel-Buffering: no`。
@@ -285,8 +330,10 @@ ALTER TABLE "Booking" ADD CONSTRAINT "booking_no_overlap"
 |---|---|
 | `npm run typecheck`、`npm run lint`、`npm run build` | 通过 |
 | `BUILD_STANDALONE=1` 构建产物用 `node server.js` 运行 | 页面和接口正常；HTML 带 `no-cache` |
+| `npm run test:scene`（6 组单元测试） | 全部通过：Zod 单一定义自动导出 JSON Schema、写操作工具被拒、用模拟“保洁”场景独立跑通核心运行时与状态机、场景注册表与任务前缀、令牌用途校验、时间解析的场景参数 |
+| ESLint 分层规则 | 人为写入违规导入（核心引用场景/组件、一个场景引用另一个场景）均被 `npm run lint` 拦截 |
 | `npm run smoke`（26 项端到端检查） | 全部通过：对话→确认卡→验证码→预约、落库时间、已占用时段拦截、**并发防超卖**、店主绑定与确认、签名链接拒绝、Cron 鉴权、快进完成、评价、通知投递 |
-| 浏览器移动端视图 | 欢迎区、发型卡、门店卡、已选款式气泡、确认卡（含验证码）显示正常 |
+| 浏览器移动端视图 | 欢迎区、发型卡、门店卡、已选款式气泡、确认卡（含验证码）、状态通知、预约状态卡、片区卡、评价卡（打星）经卡片注册表渲染正常；历史消息回放正常 |
 | Docker 镜像 | **本机没有安装 Docker，未实际构建**。standalone 产物已经单独验证；`Dockerfile` 和 compose 需要在 ECS 或装有 Docker 的机器上首次构建时验证 |
 
 ---
@@ -295,11 +342,11 @@ ALTER TABLE "Booking" ADD CONSTRAINT "booking_no_overlap"
 
 | # | 事项 | 位置 |
 |---|---|---|
-| 1 | 阿里云短信 SDK 接入（签名和模板审核通过后） | `src/lib/adapters/sms.ts` → `aliyunSend` |
-| 2 | 阿里云内容安全（文本审核）——**合规必需** | `src/lib/adapters/moderation.ts` |
-| 3 | 正式服务号：安全模式 AES 解密，以及类目模板字段映射 | `src/app/api/wechat/route.ts`、`adapters/wechat.ts` |
+| 1 | 阿里云短信 SDK 接入（签名和模板审核通过后） | `src/core/adapters/sms.ts` → `aliyunSend` |
+| 2 | 阿里云内容安全（文本审核）——**合规必需** | `src/core/adapters/moderation.ts` |
+| 3 | 正式服务号：安全模式 AES 解密，以及类目模板字段映射 | `src/app/api/wechat/route.ts`、`src/core/adapters/wechat.ts` |
 | 4 | 发型实拍图上传 OSS，并配置 `IMAGE_BASE_URL` | `prisma/seed.ts` 中的 `imageKeys` |
-| 5 | 评价“AI 追问”生成摘要（`Review.aiSummary`）；目前只保存原话 | `src/app/api/chat/route.ts` → `captureReviewComment` |
-| 6 | 多实例生产环境的限流改用数据库或 Redis（当前为进程内限流） | `src/lib/http.ts` → `rateLimit` |
+| 5 | 评价“AI 追问”生成摘要（`Review.aiSummary`）；目前只保存原话 | `src/scenes/haircut/fallback.ts` → `interceptHaircutReview` |
+| 6 | 多实例生产环境的限流改用数据库或 Redis（当前为进程内限流） | `src/core/http.ts` → `rateLimit` |
 | 7 | 用户协议、隐私政策正式文本；对话记录 180 天清理任务 | — |
 | 8 | 关闭 `DEMO_MODE`，并替换全部密钥 | `.env` |

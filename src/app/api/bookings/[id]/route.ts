@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { fail, handle, parseBody } from "@/lib/http";
-import { getSessionUser } from "@/lib/session";
-import { merchantAccess } from "@/lib/merchant";
-import { appendEventForUser } from "@/lib/conversation";
-import { AREA_OPTIONS } from "@/lib/booking/service";
-import { bookingInclude, toBookingView } from "@/lib/booking/view";
+import { db } from "@/core/db";
+import { fail, handle, parseBody } from "@/core/http";
+import { getSessionUser } from "@/core/session";
+import { merchantAccess } from "@/scenes/haircut/domain/merchant";
+import { appendEventForUser } from "@/core/conversation";
+import { HAIRCUT_SCENE_ID, type HaircutMessageCard } from "@/scenes/haircut/cards";
+import { bookingInclude, toBookingView } from "@/scenes/haircut/domain/view";
+import { AREA_OPTIONS } from "@/scenes/haircut/workflow";
 
 /** 预约详情：预约本人看到用户视图；店主（或演示模式下持签名链接者）看到商家视图 */
 export const GET = handle(async (req: NextRequest, ctx: RouteContext<"/api/bookings/[id]">) => {
@@ -28,6 +29,6 @@ export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/booking
   const booking = await db.booking.findUnique({ where: { id } });
   if (!booking || booking.userId !== user?.id) throw fail(404, "not_found", "预约不存在");
   await db.booking.update({ where: { id }, data: { area } });
-  await appendEventForUser(user.id, [{ type: "notice", level: "info", text: "已记录，谢谢～" }]);
+  await appendEventForUser<HaircutMessageCard>(user.id, HAIRCUT_SCENE_ID, [{ type: "notice", level: "info", text: "已记录，谢谢～" }]);
   return NextResponse.json({ ok: true });
 });

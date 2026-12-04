@@ -10,6 +10,7 @@
 
 - 架构与设计说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Agentic 应用技术评估与脚手架最佳实践：[docs/AGENTIC_PLAYBOOK.md](docs/AGENTIC_PLAYBOOK.md)
+- 平台底座评估（新增场景 × 商家规模化）：[docs/PLATFORM_ASSESSMENT.md](docs/PLATFORM_ASSESSMENT.md)
 - 原始方案：[docs/barber_booking_tech_plan_v2.md](docs/barber_booking_tech_plan_v2.md)
 
 ## 技术栈
@@ -23,6 +24,15 @@
 - **部署**：
   - 演示环境：Vercel Hobby + cron-job.org
   - 生产环境：阿里云 ECS + Docker Compose
+
+## 代码结构
+
+- `src/core/`：与业务无关的核心（Agent 运行时、工具定义、状态机引擎、任务队列、对话、令牌、手机号、微信/短信适配器）。**ESLint 禁止它引用场景或页面代码。**
+- `src/scenes/haircut/`：理发预约场景插件（提示词、工具、卡片、状态规则、业务实现、卡片组件）。
+- `src/scenes/index.ts`、`cards.ts`、`ui.ts`：场景注册表（服务端、前端类型、前端卡片渲染器）。
+- `src/app/`、`src/components/`：页面、接口路由与页面外壳。
+
+新增业务场景的步骤见 [docs/ARCHITECTURE.md 第 3.3 节](docs/ARCHITECTURE.md)。
 
 ## 本地快速开始
 
@@ -63,13 +73,14 @@ npm run cron:local
 | 命令 | 说明 |
 |---|---|
 | `npm run dev` / `build` / `start` | 开发、构建、启动 |
-| `npm run typecheck` / `lint` | 类型检查、代码检查 |
+| `npm run typecheck` / `lint` | 类型检查、代码检查（含核心/场景分层规则） |
 | `npm run db:local` | 启动本地内置 PostgreSQL |
 | `npm run db:migrate` | 修改 `schema.prisma` 后生成并应用迁移（开发环境） |
 | `npm run db:deploy` | 应用迁移（演示和生产环境） |
 | `npm run db:seed` | 写入店铺、项目和发型种子数据（可重复执行） |
 | `npm run cron:local` | 本地模拟每分钟定时任务 |
 | `npm run merchant:link` | 生成店主绑定链接（7 天有效） |
+| `npm run test:scene` | 单元测试：工具定义、场景插件、状态机引擎、场景注册表与任务前缀、令牌、时间解析 |
 | `npm run smoke` | 端到端冒烟测试（只能在本地数据库运行） |
 
 ## 环境变量

@@ -1,9 +1,9 @@
 import { NextResponse, after } from "next/server";
 import { z } from "zod";
-import { fail, handle, parseBody, rateLimit } from "@/lib/http";
-import { getSessionUser } from "@/lib/session";
-import { createBooking } from "@/lib/booking/service";
-import { processDueJobs } from "@/lib/jobs";
+import { fail, handle, parseBody, rateLimit } from "@/core/http";
+import { getSessionUser } from "@/core/session";
+import { createBooking } from "@/scenes/haircut/domain/booking";
+import { runDueJobs } from "@/scenes";
 
 const body = z.object({
   token: z.string().min(10),
@@ -20,6 +20,6 @@ export const POST = handle(async (req: Request) => {
   if (!user) throw fail(401, "no_session", "会话已失效，请刷新页面");
   rateLimit(`book:${user.id}`, 5, 60000);
   const result = await createBooking({ user, token: input.token, idempotencyKey: input.idempotencyKey, phone: input.phone, code: input.code });
-  after(() => processDueJobs()); // 立即通知店家，不必等定时任务
+  after(() => runDueJobs()); // 立即通知店家，不必等定时任务
   return NextResponse.json(result);
 });

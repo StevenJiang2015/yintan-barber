@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { StyleItem } from "@/lib/cards";
+import type { StyleItem } from "@/scenes/cards";
 import { api } from "../api";
 import { PICK_EVENT, PICK_STORAGE } from "../pick";
 

@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
-import { env } from "@/lib/env";
-import { checkSignature } from "@/lib/adapters/wechat";
+import { env } from "@/core/env";
+import { checkSignature } from "@/core/adapters/wechat";
 
 // 服务号/测试号“服务器配置”回调。主流程在 H5 中完成，这里只做引导：关注 → 欢迎语 + 对话链接；发消息 → 引导链接。
 // 测试号为明文模式；正式服务号建议“安全模式”（AES 加密），上线前在此补充解密。必须 5 秒内返回。
