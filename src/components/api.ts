@@ -1,0 +1,57 @@
+"use client";
+
+import type { BookingView, ChatAction, ShopInfo, StreamEvent } from "@/lib/cards";
+
+export type Session = {
+  user: { id: string; hasPhone: boolean; phoneMasked?: string; wechat: boolean };
+  shop: ShopInfo & { intro: string; banners: { kind: "style" | "shop"; img: string; styleId?: string; title?: string }[] };
+  isOwner: boolean;
+  active: BookingView | null;
+  demo: boolean;
+  smsMock: boolean;
+};
+
+export class ApiError extends Error {
+  constructor(public code: string, message: string) {
+    super(message);
+  }
+}
+
+export async function api<T>(url: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(url, {
+    method: init?.method ?? (init?.body ? "POST" : "GET"),
+    headers: init?.body ? { "content-type": "application/json" } : undefined,
+    body: init?.body ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(json.error ?? "error", json.message ?? "网络开小差了，请重试");
+  return json as T;
+}
+
+/** 读取 /api/chat 的 NDJSON 流 */
+export async function streamChat(body: { text?: string; action?: ChatAction }, onEvent: (e: StreamEvent) => void) {
+  const res = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) {
+    const json = await res.json().catch(() => ({}));
+    throw new ApiError(json.error ?? "error", json.message ?? "网络开小差了，请重试");
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (line) onEvent(JSON.parse(line) as StreamEvent);
+    }
+  }
+}
+
+export function uuid() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}

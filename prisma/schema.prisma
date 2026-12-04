@@ -1,0 +1,234 @@
+// 理发预约 MVP 数据模型。时间字段统一 timestamptz；业务时区 Asia/Shanghai。
+// 注意：预约时段防重叠的排他约束（EXCLUDE USING gist）写在迁移 SQL 中，Prisma schema 无法表达。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String        @id @default(cuid())
+  openid       String?       @unique // 服务号/测试号 openid；非微信环境为空（匿名）
+  phone        String? // 预约时短信验证后绑定
+  nickname     String?
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  bookings     Booking[]
+  conversation Conversation?
+}
+
+model Shop {
+  id                String    @id
+  name              String
+  intro             String
+  address           String
+  lat               Float
+  lng               Float
+  phone             String
+  /// 按星期（0=周日）索引的营业时间：[["09:00","21:00"], null, ...]，null 表示休息
+  openHours         Json
+  slotMinutes       Int       @default(30)
+  maxPeople         Int       @default(6)
+  /// 店家确认超时（分钟），超时自动 EXPIRED
+  confirmTimeoutMin Int       @default(30)
+  /// 店主身份：绑定的用户 + openid（微信模板消息）+ 手机号（短信）
+  ownerUserId       String?
+  ownerOpenid       String?
+  ownerPhone        String?
+  wecomWebhook      String?
+  /// 欢迎区轮播：[{ "kind": "style"|"shop", "image": key, "styleId"?: string }]
+  banners           Json      @default("[]")
+  stylists          Stylist[]
+  services          Service[]
+  styles            Style[]
+  bookings          Booking[]
+}
+
+model Stylist {
+  id       String    @id @default(cuid())
+  shopId   String
+  shop     Shop      @relation(fields: [shopId], references: [id])
+  name     String
+  active   Boolean   @default(true)
+  bookings Booking[]
+}
+
+model Service {
+  id          String    @id
+  shopId      String
+  shop        Shop      @relation(fields: [shopId], references: [id])
+  name        String
+  priceCents  Int
+  durationMin Int
+  active      Boolean   @default(true)
+  /// 未选款式时的默认项目：按性别匹配，"any" 表示通用默认，如 ["male","any"]
+  defaultFor  String[]  @default([])
+  styles      Style[]
+  bookings    Booking[]
+}
+
+model Style {
+  id          String    @id
+  shopId      String
+  shop        Shop      @relation(fields: [shopId], references: [id])
+  title       String
+  gender      String // male | female | unisex
+  length      String // short | medium | long
+  tags        String[]
+  description String
+  imageKeys   String[]
+  serviceId   String
+  service     Service   @relation(fields: [serviceId], references: [id])
+  sort        Int       @default(0)
+  active      Boolean   @default(true)
+  bookings    Booking[]
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+model Booking {
+  id             String         @id @default(cuid())
+  bookingNo      String         @unique
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  shopId         String
+  shop           Shop           @relation(fields: [shopId], references: [id])
+  stylistId      String
+  stylist        Stylist        @relation(fields: [stylistId], references: [id])
+  serviceId      String
+  service        Service        @relation(fields: [serviceId], references: [id])
+  styleId        String?
+  style          Style?         @relation(fields: [styleId], references: [id])
+  people         Int
+  startAt        DateTime       @db.Timestamptz(3)
+  endAt          DateTime       @db.Timestamptz(3)
+  status         BookingStatus  @default(PENDING)
+  priceCents     Int
+  remark         String?
+  /// 居住片区（预约成功后可选收集）
+  area           String?
+  rejectReason   String?
+  idempotencyKey String         @unique
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  events         BookingEvent[]
+  review         Review?
+
+  @@index([shopId, startAt])
+  @@index([userId, status])
+}
+
+model BookingEvent {
+  id         String         @id @default(cuid())
+  bookingId  String
+  booking    Booking        @relation(fields: [bookingId], references: [id])
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  actor      String // user | merchant | system
+  note       String?
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId])
+}
+
+model Review {
+  bookingId String   @id
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  rating    Int
+  comment   String?
+  /// AI 追问得到的感受摘要（星级由按钮写入，不经 AI 解析）
+  aiSummary String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model Conversation {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id])
+  /// 对话中已提取的预约参数（styleId / date / time / people / remark）及小状态
+  slots     Json      @default("{}")
+  summary   String?
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  messages  Message[]
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  /// user | assistant | event
+  role           String
+  content        String?
+  /// 卡片数组（见 src/lib/cards.ts）
+  cards          Json?
+  /// 快捷回复选项等
+  meta           Json?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+/// 可移植异步任务表（替代 pg-boss）：Vercel 与阿里云通用
+model Job {
+  id        String    @id @default(cuid())
+  type      String
+  payload   Json
+  runAt     DateTime  @default(now()) @db.Timestamptz(3)
+  status    JobStatus @default(QUEUED)
+  attempts  Int       @default(0)
+  lockedAt  DateTime? @db.Timestamptz(3)
+  lastError String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([status, runAt])
+}
+
+/// 通知发送记录（mock 模式下可在这里核对“发了什么”）
+model NotifyLog {
+  id        String   @id @default(cuid())
+  channel   String // wechat | sms | wecom | log
+  target    String
+  event     String
+  content   String
+  ok        Boolean
+  error     String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model SmsCode {
+  id        String    @id @default(cuid())
+  phone     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([phone, createdAt])
+}
+
+/// 微信 access_token 等全局缓存（多实例共享，避免互相刷新导致失效）
+model WxToken {
+  key       String   @id
+  value     String
+  expiresAt DateTime @db.Timestamptz(3)
+}

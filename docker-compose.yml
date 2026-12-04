@@ -1,0 +1,38 @@
+# 阿里云 ECS 部署：nginx（HTTPS）+ web（Next.js）+ cron（每分钟触发 /api/cron/tick）
+# 数据库使用阿里云 RDS PostgreSQL（同 VPC 内网地址），写在 .env 的 DATABASE_URL 中。
+# 首次 / 每次发布前迁移：docker compose run --rm migrate
+services:
+  web:
+    image: ${APP_IMAGE:-yintan/app:latest}
+    build: { context: ., target: runner }
+    env_file: .env
+    restart: always
+    expose: ["3000"]
+
+  cron:
+    image: ${CRON_IMAGE:-alpine:3.20}
+    env_file: .env
+    restart: always
+    depends_on: [web]
+    command: >
+      sh -c "apk add --no-cache curl >/dev/null 2>&1;
+             while true; do
+               curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://web:3000/api/cron/tick || true;
+               echo; sleep 60;
+             done"
+
+  nginx:
+    image: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    restart: always
+    depends_on: [web]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+      - ./deploy/wechat-verify:/usr/share/nginx/wechat-verify:ro
+
+  migrate:
+    image: ${MIGRATE_IMAGE:-yintan/migrate:latest}
+    build: { context: ., target: migrator }
+    env_file: .env
+    profiles: ["tools"]
