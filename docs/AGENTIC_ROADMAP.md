@@ -1,179 +1,203 @@
-当前**单业务场景 Agentic MVP（理发预约）**进行技术架构与设计实现评价，可复用的最佳实践，**后续快速扩展新业务场景（保洁、维修、租房、旅居等）的技术架构演进方案与详细 Roadmap**。
+# Agentic MVP 评估、改进与多场景演进 Roadmap（当前版本）
+
+> 适用范围：当前单场景理发预约 MVP（`src/core` + `src/scenes/haircut`）  
+> 目标：在不推翻现有成果的前提下，作为后续新增业务场景（保洁、维修、租房等）的技术底座。
 
 ---
 
-## 一、当前单场景 MVP 技术架构与设计实现评价
+## 一、当前 MVP 的技术架构与实现评价
 
-### 1.1 整体架构设计亮点（为什么这套单场景 MVP 质量高）
+### 1.1 架构亮点（可直接复用）
 
-当前代码（手写业务与底座代码约 5.1k 行）没有停留在“能跑的 Demo 脚本”层面，而是已经在单场景内完成了**平台级分层与确定性闭环**：
+1. **核心/场景分层清晰且有静态约束**
+   - 分层结构：`src/core`（平台内核）→ `src/scenes/*`（业务插件）→ `src/app`/`src/components`（路由与 UI）。
+   - `eslint.config.mjs` 已强制：
+     - `core` 不得反向依赖 `scenes`/UI；
+     - 场景之间不得互相引用内部实现。
 
-1. **严格的插件化分层与编译/静态检查保护**
-   - 目录划分为三层：通用平台内核 `src/core/`、业务场景插件 `src/scenes/haircut/`、路由与通用外壳 `src/app/` + `src/components/`。
-   - `eslint.config.mjs` 通过 `no-restricted-imports` 硬性禁止 `src/core/` 反向引用场景或 UI，并自动扫描 `src/scenes/` 下的子目录禁止跨场景直接 import，从机制上杜绝了架构腐化。
-2. **结构化的 AI 安全边界（零写库幻觉）**
-   - 在 `tool.ts` 中，`ToolKind` 在类型与运行时双重限制仅允许 `"read" | "propose"`，不存在 `"write"` 工具。
-   - AI 最多只能调用 `proposeBooking` 生成带 10 分钟有效期、HMAC 签名的提案令牌（`proposal_token`）及确认卡片；真正的落库必须由用户点击卡片触发确定性接口 `route.ts` → `createBooking`，服务端只信签名令牌，不信前端传参。
-3. **“双通道 + 降级兜底”的对话运行时**
-   - 在 `chat.ts` 的 `handleChatTurn` 与 `runner.ts` 中，卡片/按钮交互直接走 `runSceneAction`（零 Token 消耗、毫秒级响应、100% 确定性）；自由文本才走 `runSceneText` → `runSceneLLM`。
-   - 当无 API Key、网络抖动或模型超时时，自动无缝回退到场景的 `runFallback` 规则引擎，保证核心预约链路离线也能跑通（`smoke.mjs` 26 项端到端验证即受益于此）。
-4. **单一事实源（Single Source of Truth）**
-   - `defineTool` 利用 Zod v4 的 `z.toJSONSchema` 自动导出 OpenAI Function Calling 参数定义，同时承担入参 `null` 清洗与服务端校验。
-   - 前端卡片注册表 `sceneCardRenderers` 采用类型映射校验，新增卡片类型漏写 UI 组件会在编译期直接报错。
-5. **数据库兜底的数据一致性与跨平台任务队列**
-   - PostgreSQL `EXCLUDE USING gist` 排他约束在数据库内核层防止同一理发师时段重叠超卖；`runWorkflowTransition` 统一封装 `SELECT ... FOR UPDATE` 行锁、角色鉴权、状态守卫与事件落库。
-   - `jobs.ts` 中的 `processDueJobs` 基于 `FOR UPDATE SKIP LOCKED` + 5 分钟崩溃回收 + 指数退避重试，配合 Next.js `after()` 与 `/api/cron/tick`，让同一套代码零改动兼容 **Vercel Hobby Serverless** 与 **阿里云 ECS Docker**。
+2. **Agent 安全边界做对了**
+   - 工具类型在 `src/core/agent/tool.ts` 里被限制为 `read | propose`，不存在 `write` 工具。
+   - AI 只能生成“提案卡 + 签名令牌”，真实写库必须由用户确认后走确定性接口（服务端验签）。
 
-### 1.2 各维度工程评估与当前短板
+3. **对话运行时具备双通道与降级能力**
+   - 结构化动作走确定性 `runSceneAction`；
+   - 自由文本走 `runSceneText` / `runSceneLLM`；
+   - LLM 异常时自动降级 `runFallback`，保证主流程可用。
 
-| 评价维度 | 当前成熟度 | 核心优势 | 迈向多场景/生产级的主要短板 |
-|---|---|---|---|
-| **Agent 安全与确定性** | ★★★★★ | `read/propose` 边界、HMAC 提案令牌、幂等键、状态回写对话流 | `updateBookingDraft` 修改会话草稿却标为 `read`，多场景下建议拆出显式的 `draft` 类别 |
-| **场景插件化内核** | ★★★★½ | `Scene` 契约精炼，对话按 `(userId, sceneId)` 隔离，任务按 `<sceneId>.<name>` 命名 | 页面外壳（如 `route.ts`、欢迎头、商家面板）和预约路由 `route.ts` 仍直接绑定 `haircut` |
-| **数据一致性与存储** | ★★★★½ | `timestamptz` + 数据库级强制 `UTC`、GiST 防超卖、行锁状态机 | `Job`、`Message`、`NotifyLog`、`SmsCode` 缺少定期归档/清理任务 |
-| **多商家/多供给方支持** | ★★½ | 表结构已含 `shopId`（见 `seed.ts` 与 `schema.prisma`） | 代码中多处 `getShop()` 硬取首店；商家鉴权未按预约所属 `shopId` 校验；缺少跨场景通用的“服务供给方（Provider）”抽象 |
-| **生产运维与可观测性** | ★★½ | `/api/health` 含 DB 连通性与时区防呆检查，通知落 `NotifyLog` | 进程内内存 `rateLimit` 在多实例/Serverless 下失效；缺少 `AgentTrace`（Token/耗时/工具轨迹）与线上真实适配器（阿里云短信、内容安全、微信安全模式 AES） |
+4. **单一事实来源（工具参数）**
+   - `defineTool` 使用一份 Zod schema 同时用于：
+     - 服务端入参校验；
+     - 自动导出 Function Calling 参数 JSON Schema。
+
+5. **数据库一致性与异步可靠性**
+   - 预约并发依靠数据库排他约束防超卖；
+   - 状态机通过统一事务/行锁入口；
+   - Job 队列支持 `SKIP LOCKED`、崩溃回收、指数退避和失败终态。
 
 ---
 
-## 二、Agentic 原生应用开发最佳实践与建议
+### 1.2 当前短板（扩展前需修）
 
-在后续团队或个人扩写新业务场景时，建议将以下 **8 条工程铁律** 作为 Code Review 的硬性标准（已在 `AGENTIC_PLAYBOOK.md` 的基础上结合最新架构提炼）：
+1. **外壳与路由仍有理发场景耦合**
+   - `src/app` / `src/components` 仍直接引用 `scenes/haircut` 内部模块。
+   - 新增场景时无法“只加场景目录 + 一行注册”。
 
-1. **能力边界由工具类型决定，绝不靠 Prompt 约束安全**
-   - 严禁给 LLM 提供直接写业务主表、发短信、改订单状态的工具。凡涉及资金、履约、预约锁定的动作，一律走 **`propose` 工具产出签名令牌 → 前端渲染确认卡片 → 用户点击 → 确定性 REST API 校验令牌并落库**。
-2. **高频路径走确定性 Action，长尾表达走 LLM**
-   - 像“选发型 → 选日期/时段/人数（`SlotPickerCard`）→ 点选快捷回复”这类结构化高频动作，必须通过 `actionSchema` 走 `runSceneAction`，跳过大模型。这样 70%+ 的交互零延迟、零模型成本。
-3. **双向状态同步：把卡片与异步事件压缩回 LLM 上下文**
-   - 前端展示的富媒体卡片，必须实现 `Scene` 的 `formatCardForLLM` 生成简短文本摘要；后台异步状态流转（如商家确认、超时取消、服务完成）必须通过 `appendEventForUser` 写回对话流，否则下一轮用户追问“我的单子怎么样了”时 AI 会失忆。
-4. **无状态每轮重装 System Prompt，草稿槽位显式化**
-   - 不依赖模型“记住”几十轮前的细节，每轮对话由 `systemPrompt(ctx)` 动态注入当前北京时间（`Asia/Shanghai`）、门店/服务商摘要与 `conv.slots` 草稿进度。
-5. **所有新增场景必须自带确定性 Fallback 与离线冒烟测试**
-   - 每个场景必须实现 `runFallback`，确保在 `LLM_MODE=mock` 下能跑通主干业务闭环；同时配备独立的 AI 评测集（Eval Cases），每次修改 Prompt 或升级模型版本前自动回归。
-6. **数据库承担最终防线，时区读写严格分离**
-   - 并发冲突靠唯一键、行锁或 GiST 排他约束兜底；数据库会话强制 `UTC`，所有面向业务与用户的日期切片（如营业时间、`YYYY-MM-DD`）统一经 `time.ts` 按 `Asia/Shanghai` 转换。
-7. **异步副作用遵循事务发件箱（Transactional Outbox）模式**
-   - 状态变更与 `enqueue` 必须在同一个数据库事务中提交；Job 处理器执行前必须重读业务记录最新状态，保证天然幂等。
-8. **遵循“三次法则（Rule of Three）”演进抽象**
-   - 不要在只有 1 个场景时过度设计大一统业务表；先在第二个同构场景（如家政保洁）中验证哪些逻辑真正重复，再下沉为 `core/capabilities/*` 能力模块。
+2. **多商家正确性存在 P0 风险**
+   - 部分逻辑仍依赖“默认店铺”（`getShop()`），而非资源所属 `shopId`。
+   - 第二家店上线前必须先完成鉴权与落库的店铺归属修复。
+
+3. **卡片交互接口偏理发专用**
+   - 当前 card handler 含 `onPickStyle` / `onPickSlot` / `openGallery` 等理发语义，不利于新场景通用。
+
+4. **运行期治理仍偏 MVP**
+   - 限流为进程内实现，多实例场景不可靠；
+   - 缺少统一 `AgentTrace`（工具调用轨迹、耗时、token 成本）；
+   - 内容审核仍是占位版。
 
 ---
 
-## 三、快速开发新业务场景的技术架构方案与 Roadmap
+## 二、后续场景复用的最佳实践
 
-银滩平台规划的后续场景可以分为两类业务形态：
-- **同构场景（预约履约型）**：如**家政保洁（`cleaning`）**、**上门维修（`repair`）**——核心链路同样是“需求沟通 → 匹配服务/报价 → 选定时间与服务人员 → 提案确认 → 服务商接单 → 履约评价”。
-- **异构场景（线索/多阶段订单型）**：如**银滩租房（`rental`）**、**旅居接待（`stay`）**——核心链路是“偏好筛选 → 房源/套餐富媒体卡片 → 预约看房/提交意向线索 → 顾问跟进/多阶段签约”。
+1. **LLM 只做“理解与提案”，不做最终写操作**
+   - 关键业务写入统一走“用户确认 + 确定性接口 + 服务端验签”。
 
-### 3.1 目标多场景平台架构蓝图
+2. **把高频交互做成结构化动作**
+   - 按钮/卡片动作优先；自然语言作为补充入口，不是唯一入口。
 
-在保留现有 `src/core/` 全部优点的前提下，只需补齐 **“供给方（Provider）+ 入口路由（Entry）+ 可选业务能力包（Capabilities）”** 三块拼图，即可让开发一个新场景缩短到 **2～3 天**：
+3. **把业务不变量下沉数据库**
+   - 幂等键、唯一键、排他约束、状态流转合法性必须有 DB/事务兜底。
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│ 1. 统一对话外壳与动态路由层 (src/app + src/components)                   │
-│  - 入口解析 /?s=<scene>&p=<providerId>（菜单/带参二维码/分享链接）       │
-│  - 通用对话壳 ChatApp + 按场景动态加载 Header / Welcome / MerchantPanel │
-│  - 统一业务动作网关 /api/scenes/[scene]/actions/[action]                 │
-└───────────────────────────────────┬─────────────────────────────────────┘
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ 2. 业务场景插件层 (src/scenes/<sceneId>/) —— 每个新业务只写这一层         │
-│  ├─ haircut/   （理发到店预约：发型库卡片 + 选时段卡 + 到店核销）        │
-│  ├─ cleaning/  （家政上门保洁：户型/时长估价 + 地址采集 + 上门派单）      │
-│  ├─ repair/    （水电维修：故障描述/图文诊断 + 上门勘察提案）             │
-│  └─ rental/    （银滩租房：海景/楼层/预算筛选 + 房源卡 + 看房线索）       │
-└───────────────────────────────────┬─────────────────────────────────────┘
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ 3. 可选业务能力层 (src/core/capabilities/) —— 按需组合，不强行大一统     │
-│  ├─ appointment/ （时段切片、资源排班、提案签名、超时取消、行前提醒）     │
-│  ├─ lead/        （意向线索收集、顾问分配、看房/回访状态流转）            │
-│  └─ review/      （星级评价卡片 + AI 一句话追问摘要）                     │
-└───────────────────────────────────┬─────────────────────────────────────┘
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ 4. 平台核心运行时 (src/core/)                                            │
-│  ├─ provider/    （跨场景服务商/门店、成员角色权限、入驻状态） [待新增]   │
-│  ├─ entry/       （场景与供给方上下文解析、跨场景意图分流）     [待新增]   │
-│  ├─ trace/       （AgentTrace 调用链、Token/延迟统计、离线评测）[待新增]  │
-│  └─ 已有内核：scene / agent / workflow / jobs / tokens / conversation    │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+4. **一切异步副作用通过 Job 发件箱执行**
+   - 业务事务中入队；处理器执行前重读状态，天然幂等。
+
+5. **场景开发遵循“先插件，后抽象”**
+   - 先在第 2 个同构场景复用，再抽 `core/capabilities/*`，避免过早泛化。
+
+6. **新增场景必须提供 fallback 与测试**
+   - 至少能在 `LLM_MODE=mock` 下跑通主链路；
+   - 新场景至少补一组场景单测 + 一组端到端冒烟。
 
 ---
 
-### 3.2 分阶段演进 Roadmap（4 个阶段稳步落地）
+## 三、技术设计改进（基于当前版本）
 
-#### Phase 0：底座去单场景耦合与供给方抽象（约 4～5 天，接第 2 个场景或第 2 家店前必做）
-**核心目标**：消除当前代码中“默认只有一家理发店、外壳只认理发”的硬编码，同时修复多商家越权隐患（详见 `PLATFORM_ASSESSMENT.md` 中的 M0+S0）。
+### 3.1 契约扩展方向
 
-1. **核心层新增 `Provider`（服务供给方）模型**
-   - 在 `schema.prisma` 核心段新增 `Provider`（名称、电话、地址、坐标、营业时间、企业微信 Webhook、开通的 `sceneIds`）与 `ProviderMember`（`userId`、`providerId`、`role: OWNER | STAFF`）。
-   - 理发店的 `Shop` 退化为 `HaircutShopProfile`（仅存理发专属扩展配置，外键关联 `providerId`），商家绑定、商家签名链接和商家鉴权全部下沉到 `src/core/provider/`，且**鉴权强制以业务单据上的 `providerId` 为准**。
-2. **入口上下文解析（`src/core/entry/`）与会话隔离升级**
-   - 支持 URL 参数 `/?scene=cleaning&p=prov_xxx`（对应微信公众号不同菜单项或线下门店带参二维码）。
-   - `Conversation` 唯一键从 `@@unique([userId, sceneId])` 升级为按 `(userId, sceneId, providerId)` 隔离，防止同一用户逛不同门店或不同业务时串草稿。
-3. **页面外壳与初始化接口去理发化**
-   - 在 `Scene` 接口上扩展 `bootstrap(ctx)` 方法：由各场景自己返回首屏欢迎卡片/精选数据與进行中单据，替代当前硬编码查询发型的 `route.ts`。
-4. **生产级基础设施补齐**
-   - 将 `http.ts` 中的进程内内存限流改为基于 PostgreSQL（或 Redis）的跨实例滑动窗口限流；补齐 `Job`/`SmsCode`/`NotifyLog` 的定时过期清理任务。
+1. **Scene 增加 `bootstrap` 能力**
+   - 首屏初始化数据由场景返回，替代当前理发专用会话初始化逻辑。
 
----
+2. **引入“场景命令（commands）”层**
+   - 与 tools 对称，承接“用户点击后触发的确定性写操作”。
+   - 统一入口建议：`/api/scenes/[scene]/commands/[name]`。
 
-#### Phase 1：上线第 2 个场景「家政保洁 `cleaning`」并沉淀 `appointment` 能力包（约 1～1.5 周）
-**核心目标**：选择与理发最接近的**上门保洁**作为第二个标杆场景，验证多场景并行，并按“三次法则”抽取出通用预约能力包。
+3. **统一服务供给方抽象**
+   - 核心层新增 `Provider` / `ProviderMember`；
+   - 场景只承载行业扩展字段（如理发、保洁、租房各自 profile）。
 
-1. **抽取 `src/core/capabilities/appointment/`**
-   - 将 `availability.ts`（营业时段计算、空闲排期）和 `booking.ts`（提案签名令牌、幂等创建、超时自动过期、提前提醒、完成后触发评价）中的通用骨架抽为参数化能力函数。
-   - 差异点通过策略注入：
-     - **理发（到店型）**：履约地点为门店地址，资源为 `Stylist`，时长 = `单人时长 × 人数`。
-     - **保洁（上门型）**：履约地点为用户输入的小区楼栋（银滩片区），资源为保洁阿姨，时长/价格按“户型面积或小时数（如日常保洁 3 小时起 / 开荒保洁按平米）”计算。
-2. **统一确定性提交网关**
-   - 新增通用路由 `/api/scenes/[scene]/commit`（或 `/api/appointments`），根据签名令牌内的 `sceneId` 分发到对应场景的确认落库函数，新场景无需再手写顶层 `src/app/api/*` 路由。
-3. **补齐 AI 可观测性与回归评测（`AgentTrace` + `evals`）**
-   - 在 `runner.ts` 记录每轮对话的 `sceneId`、耗时、输入/输出 Token、调用的工具列表、是否触发降级，落入 `AgentTrace` 表。
-   - 为 `haircut` 和 `cleaning` 各建立 15～20 条典型对话评测脚本（`scripts/eval-scenes.ts`）。
+4. **入口上下文统一解析**
+   - 从 URL / 菜单 / 二维码解析 `{sceneId, providerId}`；
+   - 对话隔离建议升级为 `(userId, sceneId, providerId)`。
 
----
+### 3.2 运行时治理升级
 
-#### Phase 2：扩展异构场景「银滩租房 `rental` / 旅居服务 `stay`」与平台总入口分流（约 2 周）
-**核心目标**：支持非标准预约类的线索撮合与多阶段服务，并提供公众号“平台总助手”统一分流入口。
+1. **限流改为跨实例实现**
+   - 改为 PostgreSQL 或 Redis 滑动窗口限流。
 
-1. **新增 `src/core/capabilities/lead/`（线索与预约看房能力包）**
-   - 针对租房场景：状态机定义为 `NEW（新意向）→ CONTACTED（顾问已接洽）→ VIEWING_SCHEDULED（已约看房）→ CLOSED_WON / CLOSED_LOST`。
-   - AI 工具聚焦于：`searchListings`（按预算、一室/两室、是否海景、暖气/电梯、长租/短租检索房源卡片）、`updateRentalPreference`（更新找房偏好草稿）、`proposeViewing`（生成看房/咨询确认卡，触发手机号验证并推送给房产顾问）。
-2. **轻量级跨场景意图路由器（Router Agent / 规则前缀）**
-   - 当用户从垂直菜单进入（如点击服务号菜单【预约理发】或【找保洁】），直接锁定 `sceneId`，无需意图路由。
-   - 当用户从服务号主入口【银滩 AI 管家】进入且未指定场景时，前置一层极轻量的场景分发器（优先关键词规则，未命中用低延迟小模型分类），识别出意图后自动切换到对应 `sceneId` 或下发场景切换卡片。
-3. **微信正式服务号类目模板映射表**
-   - 在 `wechat.ts` 将通知抽象为 `(sceneId, event) -> templateId + fieldMapper`，不同业务场景配置各自申请通过的微信类目模板，互不干扰。
+2. **补齐 Agent 观测数据**
+   - 引入 `AgentTrace`：记录模型、工具轮次、耗时、token、降级原因。
+
+3. **模型输出治理**
+   - 对模型输出（不仅是用户输入）纳入审核策略；
+   - 增加整体超时与中断策略，避免长尾阻塞。
 
 ---
 
-#### Phase 3：多商家自助运营与规模化治理（持续迭代）
-- **独立轻量运营后台（`/admin`）**：面向平台管理员与入驻商家的表单式后台（独立于聊天页），管理 `Provider` 入驻审核、服务目录、房源/发型图库直传阿里云 OSS、人员排班与休假、服务质量看板（接单耗时、确认率、差评率）。
-- **内容合规闭环**：商家上传图文与用户自由输入接入阿里云内容安全适配器（替换 `moderation.ts` 占位实现）。
+## 四、Roadmap（修正后版本）
+
+> 说明：以下时间是工程估算，不是承诺。  
+> 原则：先修正确性，再做平台化，再上第 2 场景。
+
+### Phase 0：多商家正确性与安全修复（预计 3–4 天）
+
+目标：第 2 家店接入前，先消除越权与错店落库风险。
+
+- 修复商家操作鉴权：必须基于预约所属 `shopId` 判权；
+- 修复创建预约：以提案令牌中的店铺归属为准；
+- 令牌用途增加场景前缀（避免跨场景混用）；
+- 补“跨店越权”测试用例（必须失败）。
+
+**验收标准**
+- A 店店主无法操作 B 店预约（403）；
+- A 店令牌无法在 B 店下单；
+- 相关单测/冒烟通过。
 
 ---
 
-### 3.3 标准实战手册：未来新增一个业务场景的 7 步开发 SOP
+### Phase 1：平台化解耦（预计 1–1.5 周）
 
-完成 Phase 0 后，团队每增加一个新业务场景（以 `src/scenes/cleaning/` 为例），只需严格按以下 **7 步清单** 填空，**零修改 `src/core/`**：
+目标：让“新增场景”不再要求大量改 `src/app` 与 `src/components`。
 
-| 步骤 | 目标文件（示例 `cleaning`） | 具体开发内容 |
-|---|---|---|
-| **Step 1：定义数据表** | `prisma/schema.prisma` | 增加带场景前缀的业务表（如 `CleaningService`、`CleaningOrder`），关联核心 `User` 与 `Provider`，编写迁移并补充 `seed.ts` 演示数据。 |
-| **Step 2：定义协议与槽位** | `src/scenes/cleaning/cards.ts` | 用 Zod 定义 `cleaningActionSchema`（卡片交互动作）、`CleaningSlots`（如户型、面积、片区地址、日期时间）以及场景专属卡片数据结构，实现 `formatCleaningCardNote` 供 LLM 阅读历史卡片。 |
-| **Step 3：声明状态机与通知** | `src/scenes/cleaning/workflow.ts` | 基于核心 `WorkflowSpec` 填写状态流转表 `rules`、取消时限 `guard` 以及事务内发件箱 `effects`（自动获得行锁、幂等与事件审计）。 |
-| **Step 4：编写确定性领域逻辑与工具** | `src/scenes/cleaning/domain/*` + `tools.ts` | 用 `defineTool` 定义 4～6 个 `read` / `propose` 工具（如 `listCleaningPackages`、`checkCleaningSlots`、`updateCleaningDraft`、`prepareCleaningOrder`）。 |
-| **Step 5：编写提示词与离线回退** | `src/scenes/cleaning/prompt.ts` + `fallback.ts` | 编写 `buildCleaningSystemPrompt(ctx)`（注入时间、价目表、当前草稿缺失项），并实现确定性动作分发 `runCleaningAction` 与无模型兜底 `runCleaningFallback`。 |
-| **Step 6：实现专属卡片 UI** | `src/scenes/cleaning/ui/*` | 实现场景专属 React 卡片组件（如保洁套餐卡、上门地址与时段选择卡），导出 `cleaningCardRenderers`。 |
-| **Step 7：一行注册与四件套验收** | `src/scenes/index.ts` + `src/scenes/ui.ts` | 在服务端 `entries` 注册 `cleaningScene`（经 `defineScene` 启动自检），在前端 `merge` 注册 `cleaningCardRenderers`；运行 `lint` + `typecheck` + 场景单测 + 端到端冒烟完成上线。 |
+- 引入 `Provider` / `ProviderMember` 核心模型；
+- 引入入口上下文解析（scene/provider）；
+- Scene 增加 `bootstrap`；
+- 引入统一命令路由（scene commands）；
+- card handler 去理发化（改为通用 dispatch/command 机制）。
+
+**验收标准**
+- `src/app` / `src/components` 不再直接 import `scenes/haircut` 内部实现；
+- 新增场景只需：场景目录 + 注册表 + 必要 schema 迁移。
 
 ---
 
-### 总结建议
+### Phase 2：第 2 个同构场景（cleaning）落地与通用能力抽取（预计 1–2 周）
 
-1. **当前理发 MVP 无需推翻重来**：它在 **Agent 安全范式（只读/提案 + 签名令牌 + 确定性落库）**、**双通道交互** 和 **Core/Scene 依赖隔离** 上已经建立了非常扎实的标准样板。
-2. **下一步最关键的动作是执行 Phase 0（约 4～5 天）**：先把 `Provider`（服务供给方）、`Entry`（入口解析）和分布式限流补进 `src/core/`，把页面外壳从“理发专用”变成“按场景 `bootstrap` 驱动”。做完这一步后，无论是**横向复制保洁/维修/租房场景**，还是**纵向接入银滩多家理发商户**，都能在保持代码整洁的前提下快速规模化推进。
+目标：验证底座是否真的可复用，并基于真实复用抽取能力。
+
+- 先实现 `scenes/cleaning`（不提前过度抽象）；
+- 在落地过程中抽取 `core/capabilities/appointment`：
+  - 时间切片/资源可用性；
+  - 提案令牌与确认提交流程；
+  - 超时取消、提醒、评价触发。
+- 为 haircut + cleaning 建立回归评测集。
+
+**验收标准**
+- cleaning 主流程在 mock/真实 LLM 两种模式都可跑通；
+- 抽取后 haircut 行为不回归（冒烟全绿）。
+
+---
+
+### Phase 3：异构场景与运营治理（按需持续）
+
+目标：支持租房/旅居等“线索型”业务，以及多商家运营效率。
+
+- 引入 `core/capabilities/lead`（线索分配、跟进状态）；
+- 平台总入口的轻量意图分流（规则优先，小模型兜底）；
+- 建设运营后台（商家资料、人员、排班、内容审核）；
+- 完善观测、告警、归档清理与成本看板。
+
+---
+
+## 五、对上一版文档的 4 处更正（已修订）
+
+1. **“自动获得行锁、幂等与事件审计”表述不准确**  
+   - 更正：通用状态机自动提供的是“权限 + 行锁 + 状态合法性框架”；  
+   - 幂等与事件审计仍需场景在业务实现中显式落地。
+
+2. **“70%+ 交互零延迟”缺乏当前版本实测依据**  
+   - 更正：改为“高频结构化动作应优先走确定性通道”，不再给未经测量的百分比。
+
+3. **“新场景 2–3 天”是目标态，不是当前态能力**  
+   - 更正：将其定义为 Phase 1 完成后的目标，不再作为当前版本既有结论。
+
+4. **“Phase 0 后零修改 core”与步骤顺序冲突**  
+   - 更正：改为“Phase 1 解耦完成后，新增同构场景可接近零改 core/app 外壳”。
+
+---
+
+## 六、结论
+
+当前 MVP 的核心方向是正确的：  
+**AI 安全边界清晰、确定性流程可靠、场景插件化已成型**。  
+
+下一步不是推倒重来，而是按“**先修正确性（Phase 0）→ 再做平台化解耦（Phase 1）→ 再上第 2 场景验证（Phase 2）**”推进。  
+这样可以在保持现有功能稳定的前提下，把理发 MVP 逐步升级为可持续扩展的多场景 Agentic 底座。
