@@ -2,7 +2,7 @@
 import type { ChatMessage as CoreChatMessage, CommonCard, StreamEvent as CoreStreamEvent } from "@/core/cards";
 import type { HaircutAction, HaircutCard } from "./haircut/cards";
 
-export type { BookingView, ShopInfo, StyleItem } from "./haircut/cards";
+export type { BookingView, ScheduleDay, ShopInfo, StyleItem, StylistOption } from "./haircut/cards";
 
 /** 新增场景时，把该场景的卡片类型并入联合类型 */
 export type Card = CommonCard | HaircutCard;

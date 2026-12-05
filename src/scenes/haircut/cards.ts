@@ -10,9 +10,26 @@ export type StyleItem = {
   title: string;
   img: string;
   priceText: string;
+  durationMin?: number;
+  serviceName?: string;
   tags: string[];
   gender: string;
   description?: string;
+};
+
+export type StylistOption = {
+  id: string;
+  name: string;
+  role?: string;
+  isDefault?: boolean;
+};
+
+export type ScheduleDay = {
+  date: string; // YYYY-MM-DD
+  label: string; // 今天 / 明天 / 周X
+  shortDate: string; // MM/DD
+  status: "可约" | "紧张" | "已满";
+  slots: { time: string; available: boolean }[];
 };
 
 export type ShopInfo = {
@@ -35,6 +52,7 @@ export type BookingView = {
   serviceName: string;
   styleTitle?: string;
   priceText: string;
+  durationMin?: number;
   remark?: string;
   area?: string;
   reviewed: boolean;
@@ -45,6 +63,16 @@ export type BookingView = {
 export type HaircutCard =
   | { type: "styles"; items: StyleItem[]; gender?: string; total: number }
   | { type: "picked_style"; style: StyleItem }
+  | {
+      type: "slot_picker";
+      style?: StyleItem;
+      serviceName: string;
+      priceText: string;
+      durationMin: number;
+      stylists: StylistOption[];
+      schedule: ScheduleDay[];
+      people: number;
+    }
   | { type: "shop"; shop: ShopInfo }
   | {
       type: "booking_confirm";
@@ -53,6 +81,7 @@ export type HaircutCard =
       summary: {
         styleTitle?: string;
         serviceName: string;
+        durationMin?: number;
         startText: string;
         people: number;
         priceText: string;
@@ -84,14 +113,21 @@ export const haircutActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("quick"), name: z.enum(["styles", "book", "shop", "mine"]) }),
   z.object({ type: z.literal("pick_style"), styleId: z.string() }),
   z.object({ type: z.literal("show_styles"), gender: z.enum(["male", "female"]).optional() }),
+  z.object({
+    type: z.literal("pick_slot"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    people: z.number().int().min(1).max(6).optional(),
+    stylistName: z.string().max(20).optional(),
+  }),
 ]);
 
 export type HaircutAction = z.infer<typeof haircutActionSchema>;
 
 export const HAIRCUT_QUICK_LABELS: Record<Extract<HaircutAction, { type: "quick" }>["name"], string> = {
-  styles: "✂️ 看发型",
-  book: "📅 我要预约",
-  shop: "🏠 门店信息",
+  styles: "精选发型",
+  book: "预约理发",
+  shop: "门店地址",
   mine: "我的预约",
 };
 
@@ -103,6 +139,8 @@ export function formatHaircutCardNote(card: HaircutMessageCard): string {
       return `[展示发型：${card.items.map((i) => `${i.title}(${i.id})`).join("、")}]`;
     case "picked_style":
       return `[用户选中款式：${card.style.title}(${card.style.id})]`;
+    case "slot_picker":
+      return `[展示时间选择卡：${card.style?.title ?? card.serviceName}]`;
     case "booking_confirm":
       return `[展示确认卡：${card.summary.startText} ${card.summary.people}人]`;
     case "booking_status":

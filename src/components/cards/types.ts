@@ -7,6 +7,7 @@ export type CardHandlers = {
   session: Session | null;
   busy: boolean;
   onPick: (style: StyleItem) => void;
+  onPickSlot: (slot: { date: string; time: string; people: number; stylistName?: string }) => void;
   onReply: (text: string) => void;
   onBooked: (messages: ChatMessage[]) => void;
   refresh: () => void;

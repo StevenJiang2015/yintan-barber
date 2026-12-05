@@ -19,3 +19,14 @@ export const GET = handle(async (req: NextRequest) => {
   const list = after ? rows : rows.reverse();
   return NextResponse.json({ messages: list.map(toChatMessage) });
 });
+
+/** 清空当前场景的对话历史与草稿槽位（用于顶栏“重新开始对话”按钮） */
+export const DELETE = handle(async (req: NextRequest) => {
+  const user = await getOrCreateUser();
+  const conv = await getConversation(user.id, resolveSceneId(req.nextUrl.searchParams.get("scene")));
+  await db.$transaction([
+    db.message.deleteMany({ where: { conversationId: conv.id } }),
+    db.conversation.update({ where: { id: conv.id }, data: { slots: {} } }),
+  ]);
+  return NextResponse.json({ ok: true });
+});

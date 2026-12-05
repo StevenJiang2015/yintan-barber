@@ -1,10 +1,12 @@
 "use client";
 
-import type { BookingView, ChatAction, ShopInfo, StreamEvent } from "@/scenes/cards";
+import type { BookingView, ChatAction, ShopInfo, StreamEvent, StyleItem } from "@/scenes/cards";
 
 export type Session = {
   user: { id: string; hasPhone: boolean; phoneMasked?: string; wechat: boolean };
   shop: ShopInfo & { intro: string; banners: { kind: "style" | "shop"; img: string; styleId?: string; title?: string }[] };
+  featuredStyles: StyleItem[];
+  totalStyles: number;
   isOwner: boolean;
   active: BookingView | null;
   demo: boolean;

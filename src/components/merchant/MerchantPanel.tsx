@@ -86,129 +86,137 @@ export default function MerchantPanel({ bookingId, token, bindToken }: { booking
 
   const b = booking;
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-gray-100">
-      <header className="flex items-center justify-between bg-gray-900 px-4 py-3 text-white">
-        <div className="font-semibold">🧑‍🔧 商家模式{session ? ` · ${session.shop.name}` : ""}</div>
-        <Link href="/" className="text-sm text-amber-300">
-          返回用户模式
-        </Link>
-      </header>
+    <div className="min-h-dvh bg-[#EFECE6] text-[#1F2937]">
+      <div className="mx-auto min-h-dvh max-w-md bg-[#FAF8F5] pb-8 shadow-[0_0_40px_rgba(0,0,0,0.06)]">
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200/80 bg-white/95 px-4 py-3 backdrop-blur-md">
+          <div className="text-[15px] font-bold text-gray-900">商家工作台{session ? ` · ${session.shop.name}` : ""}</div>
+          <Link href="/" className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">
+            返回用户模式
+          </Link>
+        </header>
 
-      {msg && <div className="mx-4 mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">{msg}</div>}
-      {error && <div className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{error}</div>}
+        {msg && <div className="mx-4 mt-3 rounded-xl border border-teal-200/80 bg-teal-50 px-3.5 py-2.5 text-sm text-teal-900">{msg}</div>}
+        {error && <div className="mx-4 mt-3 rounded-xl border border-red-200/80 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>}
 
-      {b && (
-        <section className="m-4 rounded-xl bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-400">预约号 {b.bookingNo}</span>
-            <StatusPill b={b} />
-          </div>
-          <div className="mt-2 text-xl font-bold">{b.startText}</div>
-          <div className="mt-2 space-y-1 text-[15px] text-gray-700">
-            <div>
-              {b.styleTitle ? `${b.styleTitle}（${b.serviceName}）` : b.serviceName} · {b.people} 人 · {b.priceText} 起
+        {b && (
+          <section className="m-4 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs text-gray-400">#{b.bookingNo}</span>
+              <StatusPill b={b} />
             </div>
-            {b.customerPhone && (
+            <div className="mt-2 text-lg font-bold text-gray-900 tabular-nums">{b.startText}</div>
+            <div className="mt-2 space-y-1 text-sm text-gray-700">
               <div>
-                顾客电话：
-                <a className="text-amber-700 underline" href={`tel:${b.customerPhone}`}>
-                  {b.customerPhone}
-                </a>
+                {b.styleTitle ? `${b.styleTitle}（${b.serviceName}）` : b.serviceName} · {b.people} 人 · <span className="font-semibold text-teal-700">{b.priceText} 起</span>
               </div>
-            )}
-            {b.remark && <div>备注：{b.remark}</div>}
-          </div>
-
-          {b.status === "PENDING" && !rejecting && (
-            <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2">
-              <button disabled={busy} onClick={() => setRejecting(true)} className="rounded-lg border border-gray-300 py-3">
-                ❌ 拒绝
-              </button>
-              <button disabled={busy} onClick={() => act("confirm")} className="rounded-lg bg-emerald-600 py-3 font-semibold text-white disabled:opacity-60">
-                ✅ 确认
-              </button>
+              {b.customerPhone && (
+                <div>
+                  顾客电话：
+                  <a className="font-medium text-teal-700 underline" href={`tel:${b.customerPhone}`}>
+                    {b.customerPhone}
+                  </a>
+                </div>
+              )}
+              {b.remark && <div>备注：{b.remark}</div>}
             </div>
-          )}
-          {rejecting && (
-            <div className="mt-4">
-              <div className="mb-2 text-sm text-gray-500">选择原因（会告知顾客）：</div>
-              <div className="flex flex-wrap gap-2">
-                {REJECT_REASONS.map((r) => (
-                  <button key={r} disabled={busy} onClick={() => act("reject", r)} className="rounded-full border border-red-300 px-3 py-1.5 text-red-700">
-                    {r}
-                  </button>
-                ))}
-                <button onClick={() => setRejecting(false)} className="px-3 py-1.5 text-gray-500">
-                  取消
+
+            {b.status === "PENDING" && !rejecting && (
+              <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2">
+                <button disabled={busy} onClick={() => setRejecting(true)} className="min-h-11 cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
+                  拒绝
+                </button>
+                <button disabled={busy} onClick={() => act("confirm")} className="min-h-11 cursor-pointer rounded-xl bg-teal-700 text-sm font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60">
+                  确认接单
                 </button>
               </div>
-            </div>
-          )}
-          {b.status === "CONFIRMED" && (
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button disabled={busy} onClick={() => act("no_show")} className="rounded-lg border border-gray-300 py-3">
-                未到店
-              </button>
-              <button disabled={busy} onClick={() => act("complete")} className="rounded-lg bg-gray-900 py-3 font-semibold text-white">
-                已完成
-              </button>
-            </div>
-          )}
-
-          {session?.demo && (b.status === "PENDING" || b.status === "CONFIRMED") && (
-            <div className="mt-4 border-t border-dashed border-gray-200 pt-3">
-              <div className="mb-2 text-xs text-gray-400">演示快进（仅 DEMO_MODE）</div>
-              <div className="flex flex-wrap gap-2 text-sm">
-                {b.status === "PENDING" && (
-                  <button disabled={busy} onClick={() => fastForward("expire")} className="rounded border border-gray-300 px-2 py-1">
-                    ⏩ 超时过期
-                  </button>
-                )}
-                {b.status === "CONFIRMED" && (
-                  <>
-                    <button disabled={busy} onClick={() => fastForward("remind")} className="rounded border border-gray-300 px-2 py-1">
-                      ⏩ 发送到店提醒
+            )}
+            {rejecting && (
+              <div className="mt-4">
+                <div className="mb-2 text-xs text-gray-500">选择原因（会告知顾客）：</div>
+                <div className="flex flex-wrap gap-2">
+                  {REJECT_REASONS.map((r) => (
+                    <button key={r} disabled={busy} onClick={() => act("reject", r)} className="cursor-pointer rounded-full border border-red-300 bg-red-50/50 px-3 py-1.5 text-xs font-medium text-red-700">
+                      {r}
                     </button>
-                    <button disabled={busy} onClick={() => fastForward("complete")} className="rounded border border-gray-300 px-2 py-1">
-                      ⏩ 自动完成
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {list && (
-        <section className="m-4 space-y-4">
-          {(
-            [
-              ["待确认", list.pending],
-              ["已确认（今天起）", list.confirmed],
-            ] as const
-          ).map(([title, items]) => (
-            <div key={title}>
-              <div className="mb-2 font-semibold text-gray-700">
-                {title}（{items.length}）
-              </div>
-              {items.length === 0 && <div className="text-sm text-gray-400">暂无</div>}
-              <div className="space-y-2">
-                {items.map((x) => (
-                  <button key={x.id} onClick={() => setSelected(x.id)} className={`flex w-full items-center justify-between rounded-lg bg-white px-3 py-2.5 text-left shadow-sm ${selected === x.id ? "ring-2 ring-amber-500" : ""}`}>
-                    <span>
-                      {x.startText} · {x.people}人 · {x.styleTitle ?? x.serviceName}
-                    </span>
-                    <StatusPill b={x} />
+                  ))}
+                  <button onClick={() => setRejecting(false)} className="cursor-pointer px-3 py-1.5 text-xs text-gray-500">
+                    取消
                   </button>
-                ))}
+                </div>
               </div>
-            </div>
-          ))}
-        </section>
-      )}
+            )}
+            {b.status === "CONFIRMED" && (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button disabled={busy} onClick={() => act("no_show")} className="min-h-11 cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
+                  未到店
+                </button>
+                <button disabled={busy} onClick={() => act("complete")} className="min-h-11 cursor-pointer rounded-xl bg-teal-700 text-sm font-semibold text-white shadow-xs hover:bg-teal-800">
+                  标记已完成
+                </button>
+              </div>
+            )}
 
-      {session && !session.isOwner && !b && !error && <div className="m-4 text-center text-gray-500">请通过预约通知中的链接进入，或先用绑定链接绑定店主身份。</div>}
+            {session?.demo && (b.status === "PENDING" || b.status === "CONFIRMED") && (
+              <div className="mt-4 border-t border-dashed border-gray-200 pt-3">
+                <div className="mb-2 text-[11px] text-gray-400">演示快进（仅 DEMO_MODE）</div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {b.status === "PENDING" && (
+                    <button disabled={busy} onClick={() => fastForward("expire")} className="cursor-pointer rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-gray-700">
+                      ⏩ 超时过期
+                    </button>
+                  )}
+                  {b.status === "CONFIRMED" && (
+                    <>
+                      <button disabled={busy} onClick={() => fastForward("remind")} className="cursor-pointer rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-gray-700">
+                        ⏩ 发送到店提醒
+                      </button>
+                      <button disabled={busy} onClick={() => fastForward("complete")} className="cursor-pointer rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-gray-700">
+                        ⏩ 自动完成
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {list && (
+          <section className="m-4 space-y-4">
+            {(
+              [
+                ["待确认", list.pending],
+                ["已确认（今天起）", list.confirmed],
+              ] as const
+            ).map(([title, items]) => (
+              <div key={title}>
+                <div className="mb-2 text-sm font-bold text-gray-800">
+                  {title}（{items.length}）
+                </div>
+                {items.length === 0 && <div className="text-xs text-gray-400">暂无</div>}
+                <div className="space-y-2">
+                  {items.map((x) => (
+                    <button
+                      key={x.id}
+                      onClick={() => setSelected(x.id)}
+                      className={`flex w-full cursor-pointer items-center justify-between rounded-xl border bg-white px-3.5 py-3 text-left text-sm shadow-2xs transition ${
+                        selected === x.id ? "border-teal-600 ring-2 ring-teal-500/20" : "border-gray-200/80"
+                      }`}
+                    >
+                      <span className="truncate pr-2">
+                        {x.startText} · {x.people}人 · {x.styleTitle ?? x.serviceName}
+                      </span>
+                      <StatusPill b={x} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {session && !session.isOwner && !b && !error && <div className="m-4 text-center text-sm text-gray-500">请通过预约通知中的链接进入，或先用绑定链接绑定店主身份。</div>}
+      </div>
     </div>
   );
 }

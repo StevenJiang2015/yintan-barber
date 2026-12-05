@@ -1,9 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { Send } from "lucide-react";
 
-/** 输入区：上下文快捷选项 + 常驻输入框 */
-export default function Composer({ suggestions, busy, onSend, onSuggestion }: { suggestions: string[]; busy: boolean; onSend: (text: string) => void; onSuggestion: (text: string) => void }) {
+/** 底部固定输入区：快捷指令胶囊 + 文本输入框与发送按钮 */
+export default function Composer({
+  suggestions,
+  busy,
+  onSend,
+  onSuggestion,
+}: {
+  suggestions: string[];
+  busy: boolean;
+  onSend: (text: string) => void;
+  onSuggestion: (text: string) => void;
+}) {
   const [text, setText] = useState("");
   const send = () => {
     const t = text.trim();
@@ -12,17 +23,23 @@ export default function Composer({ suggestions, busy, onSend, onSuggestion }: { 
     setText("");
   };
   return (
-    <div className="safe-bottom border-t border-gray-200 bg-white">
+    <footer className="safe-bottom z-20 shrink-0 space-y-2 border-t border-gray-200/80 bg-white/95 px-3.5 pt-2.5 backdrop-blur-md">
       {suggestions.length > 0 && (
-        <div className="no-scrollbar flex gap-2 overflow-x-auto px-3 pt-2">
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
           {suggestions.map((s) => (
-            <button key={s} disabled={busy} onClick={() => onSuggestion(s)} className="shrink-0 rounded-full border border-amber-600 px-3 py-1 text-[15px] text-amber-700 disabled:opacity-50">
+            <button
+              key={s}
+              type="button"
+              disabled={busy}
+              onClick={() => onSuggestion(s)}
+              className="shrink-0 cursor-pointer rounded-full border border-gray-200/90 bg-[#FAF8F5] px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:border-teal-600/50 hover:text-teal-800 active:scale-[0.97] disabled:opacity-50"
+            >
               {s}
             </button>
           ))}
         </div>
       )}
-      <div className="flex items-end gap-2 px-3 pt-2">
+      <div className="flex items-center gap-2">
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -30,14 +47,25 @@ export default function Composer({ suggestions, busy, onSend, onSuggestion }: { 
           onFocus={(e) => setTimeout(() => e.target.scrollIntoView({ block: "end" }), 300)}
           maxLength={300}
           enterKeyHint="send"
-          placeholder="想剪什么发型，直接说～"
-          className="min-h-11 min-w-0 flex-1 rounded-full bg-gray-100 px-4 outline-none"
+          placeholder="输入“剪发”“地址”或“营业时间”..."
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-transparent bg-gray-100/90 px-3.5 text-sm text-gray-900 placeholder:text-gray-400 transition focus:border-teal-700 focus:bg-white focus:outline-none"
         />
-        <button onClick={send} disabled={busy || !text.trim()} className="min-h-11 shrink-0 rounded-full bg-amber-600 px-5 font-semibold text-white disabled:bg-gray-300">
-          发送
+        <button
+          type="button"
+          onClick={send}
+          disabled={busy || !text.trim()}
+          aria-label="发送消息"
+          className={`flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl px-4 text-sm font-semibold transition active:scale-[0.97] ${
+            !busy && text.trim()
+              ? "cursor-pointer bg-teal-700 text-white shadow-xs hover:bg-teal-800"
+              : "cursor-not-allowed bg-gray-200 text-gray-400"
+          }`}
+        >
+          <Send className="h-4 w-4" />
+          <span>发送</span>
         </button>
       </div>
-      <div className="pt-1 text-center text-[11px] text-gray-400">内容由 AI 生成，价格与时段以确认卡为准</div>
-    </div>
+      <div className="text-center text-[10px] text-gray-400">内容由 AI 生成，价格与时段以确认卡为准</div>
+    </footer>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronRight, MapPin, Phone, RotateCcw, Scissors } from "lucide-react";
 import type { Card, ChatAction, ChatMessage, StreamEvent, StyleItem } from "@/scenes/cards";
 import { api, ApiError, streamChat, type Session } from "../api";
 import type { CardHandlers } from "../cards/types";
@@ -10,11 +11,11 @@ import { StatusPill } from "@/scenes/haircut/ui/BookingCards";
 import MerchantPanel from "../merchant/MerchantPanel";
 import Composer from "./Composer";
 import MessageList from "./MessageList";
-import Welcome from "./Welcome";
 import Splash from "./Splash";
 import { PICK_EVENT, PICK_STORAGE } from "../pick";
 
 const POLL_MS = 15000;
+const DEFAULT_QUICK_COMMANDS = ["精选发型", "预约理发", "门店地址", "营业时间"];
 
 /** 页面 1：根据 URL 参数切换模式（用户 / 商家 ?m= / 店主绑定 ?mb= / 评价 ?r= / 预约状态 ?b=） */
 export default function ChatApp() {
@@ -139,7 +140,7 @@ function UserChat({ reviewId }: { reviewId: string | null }) {
         });
       } catch (e) {
         setError(e instanceof ApiError ? e.message : "网络开小差了，请重试");
-        setSuggestions(["看发型", "我要预约", "门店信息"]);
+        setSuggestions(DEFAULT_QUICK_COMMANDS);
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -150,12 +151,44 @@ function UserChat({ reviewId }: { reviewId: string | null }) {
   );
 
   const sendText = useCallback((text: string) => send({ text }, { role: "user", content: text }), [send]);
-  const pick = useCallback((style: StyleItem) => send({ action: { type: "pick_style", styleId: style.id } }, { role: "user", cards: [{ type: "picked_style", style }] }), [send]);
+  const pick = useCallback(
+    (style: StyleItem) =>
+      send({ action: { type: "pick_style", styleId: style.id } }, { role: "user", cards: [{ type: "picked_style", style }] }),
+    [send],
+  );
+  const pickSlot = useCallback(
+    (slot: { date: string; time: string; people: number; stylistName?: string }) => {
+      const stylist = slot.stylistName ? ` · ${slot.stylistName}` : "";
+      send(
+        { action: { type: "pick_slot", ...slot } },
+        { role: "user", content: `选择 ${slot.date.slice(5).replace("-", "/")} ${slot.time} · ${slot.people}人${stylist}` },
+      );
+    },
+    [send],
+  );
   const quick = useCallback(
-    (name: "styles" | "book" | "shop") => send({ action: { type: "quick", name } }, { role: "user", content: { styles: "✂️ 看发型", book: "📅 我要预约", shop: "🏠 门店信息" }[name] }),
+    (name: "styles" | "book" | "shop") =>
+      send(
+        { action: { type: "quick", name } },
+        { role: "user", content: { styles: "精选发型", book: "预约理发", shop: "门店地址" }[name] },
+      ),
     [send],
   );
   const openGallery = useCallback((gender?: string) => router.push(gender ? `/gallery?g=${gender}` : "/gallery"), [router]);
+
+  const resetChat = useCallback(async () => {
+    if (busyRef.current) return;
+    setError("");
+    try {
+      await api("/api/chat/history", { method: "DELETE" });
+      setMessages([]);
+      setSuggestions([]);
+      lastIdRef.current = null;
+      loadSession();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "重置失败，请稍后再试");
+    }
+  }, [loadSession]);
 
   // 图库“选这款，带回对话”：全屏层模式通过事件，直接打开图库页时通过 sessionStorage
   useEffect(() => {
@@ -175,6 +208,7 @@ function UserChat({ reviewId }: { reviewId: string | null }) {
       session,
       busy,
       onPick: pick,
+      onPickSlot: pickSlot,
       onReply: sendText,
       onBooked: (msgs) => {
         merge(msgs);
@@ -186,59 +220,136 @@ function UserChat({ reviewId }: { reviewId: string | null }) {
       },
       openGallery,
     }),
-    [session, busy, pick, sendText, merge, scrollToBottom, loadSession, refresh, openGallery],
+    [session, busy, pick, pickSlot, sendText, merge, scrollToBottom, loadSession, refresh, openGallery],
   );
 
-  // 从“评价邀请”通知进入（?r=）：若当前对话中没有该评价卡，则在末尾补一张
+  // 首条欢迎消息 + 自动轮播发型卡片直接融入对话流，留出绝大部分空间给对话区
   const displayMessages = useMemo(() => {
-    if (!reviewId || messages.some((x) => x.cards?.some((c) => c.type === "review" && c.bookingId === reviewId))) return messages;
-    return [...messages, { id: `review-${reviewId}`, role: "event" as const, cards: [{ type: "review" as const, bookingId: reviewId, title: "本次服务" }], createdAt: "" }];
-  }, [messages, reviewId]);
+    const welcomeMsg: ChatMessage | null = session
+      ? {
+          id: "welcome-intro",
+          role: "assistant",
+          content: `您好！欢迎来到${session.shop.name}。我是您的 AI 预约助手，直接点选下方发型即可 30 秒完成预约：`,
+          cards: session.featuredStyles.length
+            ? [{ type: "styles", items: session.featuredStyles, total: session.totalStyles }]
+            : undefined,
+          createdAt: "",
+        }
+      : null;
+
+    const base = welcomeMsg ? [welcomeMsg, ...messages] : messages;
+    if (!reviewId || base.some((x) => x.cards?.some((c) => c.type === "review" && c.bookingId === reviewId))) return base;
+    return [
+      ...base,
+      { id: `review-${reviewId}`, role: "event" as const, cards: [{ type: "review" as const, bookingId: reviewId, title: "本次服务" }], createdAt: "" },
+    ];
+  }, [session, messages, reviewId]);
 
   if (!session) return error ? <div className="p-6 text-center text-red-600">{error}</div> : <Splash />;
 
   const active = session.active;
-  return (
-    <div className="mx-auto flex h-dvh max-w-lg flex-col bg-gray-100">
-      <header className="flex items-center justify-between bg-gray-900 px-4 py-3 text-white">
-        <div className="truncate font-semibold">💈 {session.shop.name}</div>
-        <div className="flex shrink-0 gap-4 text-lg">
-          <button aria-label="门店信息" onClick={() => quick("shop")} disabled={busy}>
-            📍
-          </button>
-          <a aria-label="拨打电话" href={`tel:${session.shop.phone}`}>
-            📞
-          </a>
-          {session.isOwner && (
-            <Link aria-label="商家模式" href="/?m=list" className="text-sm leading-7 text-amber-300">
-              商家
-            </Link>
-          )}
-        </div>
-      </header>
+  const quickCommands = suggestions.length > 0 ? suggestions : DEFAULT_QUICK_COMMANDS;
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
+  const handleQuickChip = (label: string) => {
+    if (label === "查看全部发型") return openGallery();
+    if (label === "精选发型") return quick("styles");
+    if (label === "预约理发") return quick("book");
+    if (label === "门店地址") return quick("shop");
+    sendText(label);
+  };
+
+  return (
+    <div className="min-h-dvh bg-[#EFECE6] text-[#1F2937]">
+      <div className="relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-[#FAF8F5] shadow-[0_0_40px_rgba(0,0,0,0.06)]">
+        {/* 顶部吸顶极简标题栏 */}
+        <header className="z-20 shrink-0 border-b border-gray-200/80 bg-white/95 px-4 py-3 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-2xs">
+                  <Scissors className="h-4 w-4" />
+                </span>
+                <h1 className="truncate text-[15px] font-bold tracking-tight text-gray-900">
+                  {session.shop.name} · AI 预约助手
+                </h1>
+              </div>
+
+              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-gray-500">
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-700 tabular-nums">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                  营业中 · {session.shop.hoursText.replace(/（.*?）/, "")}
+                </span>
+                <span className="text-gray-300">|</span>
+                <button
+                  type="button"
+                  onClick={() => quick("shop")}
+                  disabled={busy}
+                  className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 truncate text-left hover:text-teal-700"
+                >
+                  <MapPin className="h-3 w-3 shrink-0 text-gray-400" />
+                  <span className="truncate">{session.shop.address}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 右侧操作：一键拨号 + 重新开始对话 +（店主可见）商家入口 */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {session.isOwner && (
+                <Link
+                  aria-label="商家模式"
+                  href="/?m=list"
+                  className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                >
+                  商家
+                </Link>
+              )}
+              <a
+                href={`tel:${session.shop.phone}`}
+                aria-label="拨打门店电话"
+                title={`拨打 ${session.shop.phone}`}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-gray-50 text-gray-700 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700 active:scale-95"
+              >
+                <Phone className="h-4 w-4" />
+              </a>
+              <button
+                type="button"
+                onClick={resetChat}
+                disabled={busy}
+                aria-label="重新开始对话"
+                title="重新开始对话"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-gray-50 text-gray-700 transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 active:scale-95 disabled:opacity-50"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* 老用户回访：进行中预约紧凑状态条 */}
         {active && (
-          <button onClick={() => sendText("我的预约")} disabled={busy} className="flex w-full items-center justify-between gap-2 bg-amber-50 px-4 py-2 text-left text-[15px]">
-            <span className="truncate">
-              {active.status === "PENDING" ? "⏳" : "✅"} {active.startText} · <StatusPill b={active} />
+          <button
+            type="button"
+            onClick={() => sendText("我的预约")}
+            disabled={busy}
+            className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 border-b border-teal-100 bg-teal-50/80 px-4 py-2 text-left text-xs transition hover:bg-teal-50"
+          >
+            <span className="flex min-w-0 items-center gap-2 truncate text-teal-950">
+              <StatusPill b={active} />
+              <span className="truncate font-medium tabular-nums">{active.startText}</span>
             </span>
-            <span className="text-gray-400">›</span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-teal-700/70" />
           </button>
         )}
-        <Welcome
-          shop={session.shop}
-          busy={busy}
-          onQuick={quick}
-          onBanner={(b) =>
-            b.kind === "style" && b.styleId ? pick({ id: b.styleId, title: b.title ?? "", img: b.img, priceText: "", tags: [], gender: "" }) : quick("shop")
-          }
-        />
-        <MessageList messages={displayMessages} h={h} typing={typing} />
-        {error && <div className="px-4 pb-3 text-center text-sm text-red-600">{error}</div>}
-      </div>
 
-      <Composer suggestions={suggestions} busy={busy} onSend={sendText} onSuggestion={(s) => (s === "查看全部发型" ? openGallery() : sendText(s))} />
+        {/* 中间主对话流区域（占据绝大部分屏幕空间） */}
+        <main ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
+          <MessageList messages={displayMessages} h={h} typing={typing} />
+          {error && <div className="px-4 pb-3 text-center text-xs text-red-600">{error}</div>}
+        </main>
+
+        {/* 底部固定快捷指令 + 输入区 */}
+        <Composer suggestions={quickCommands} busy={busy} onSend={sendText} onSuggestion={handleQuickChip} />
+      </div>
     </div>
   );
 }

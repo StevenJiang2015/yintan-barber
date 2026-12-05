@@ -19,6 +19,8 @@ export function toStyleItem(s: Style & { service: Service }): StyleItem {
     title: s.title,
     img: imageUrl(s.imageKeys[0] ?? `styles/${s.id}.jpg`, 400, s.title),
     priceText: `${fmtPrice(s.service.priceCents)} 起`,
+    durationMin: s.service.durationMin,
+    serviceName: s.service.name,
     tags: s.tags,
     gender: s.gender,
     description: s.description,

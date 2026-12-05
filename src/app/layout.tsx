@@ -11,7 +11,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#111827",
+  themeColor: "#ffffff",
 };
 
 // overlay 槽位：从对话页进入图库时，以全屏层（拦截路由）覆盖在对话之上，返回时对话状态不丢失

@@ -1,5 +1,6 @@
 import { db } from "@/core/db";
 import { defineScene } from "@/core/scene";
+import { dayLabel } from "@/core/time";
 import {
   formatHaircutCardNote,
   HAIRCUT_QUICK_LABELS,
@@ -38,6 +39,10 @@ export const haircutScene = defineScene<HaircutCtx, HaircutSlots, HaircutAction,
     }
     if (action.type === "quick") {
       return { content: HAIRCUT_QUICK_LABELS[action.name] };
+    }
+    if (action.type === "pick_slot") {
+      const stylist = action.stylistName ? ` · ${action.stylistName}` : "";
+      return { content: `选择 ${dayLabel(action.date)} ${action.time} · ${action.people ?? 1}人${stylist}` };
     }
     return { content: action.gender === "female" ? "看女士发型" : action.gender === "male" ? "看男士发型" : "看发型" };
   },

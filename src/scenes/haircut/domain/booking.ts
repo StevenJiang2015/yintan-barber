@@ -71,6 +71,7 @@ export async function proposeBooking(user: User, draft: Draft): Promise<{ ok: tr
       summary: {
         styleTitle: style?.title,
         serviceName: service.name,
+        durationMin: duration,
         startText: fmtDateTime(startAt),
         people: draft.people!,
         priceText: `${fmtPrice(payload.priceCents)} 起`,

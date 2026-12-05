@@ -2,9 +2,10 @@ import type { ToolDef } from "@/core/agent/tool";
 import { parseDate, parseGender, parsePeople, parseTime } from "@/core/agent/parse";
 import { db } from "@/core/db";
 import type { TurnWriter } from "@/core/scene";
-import { addDays, dayLabel, todaySh } from "@/core/time";
-import type { HaircutAction, HaircutMessageCard as Card } from "./cards";
-import { checkDate } from "./domain/availability";
+import { addDays, dayLabel, fmtPrice, todaySh } from "@/core/time";
+import type { HaircutAction, HaircutMessageCard as Card, StyleItem, StylistOption } from "./cards";
+import { buildThreeDaySchedule, checkDate } from "./domain/availability";
+import { resolveService } from "./domain/booking";
 import { hoursText } from "./domain/shop";
 import { HAIRCUT_FALLBACK_SUGGESTIONS, type HaircutCtx } from "./prompt";
 import {
@@ -37,6 +38,31 @@ export async function interceptHaircutReview(ctx: HaircutCtx, text: string, out:
   return true;
 }
 
+/** 构建带真实排期与理发师列表的“选择到店时间”卡片 */
+async function buildSlotPickerCard(ctx: HaircutCtx, pickedStyle?: StyleItem): Promise<Extract<Card, { type: "slot_picker" }>> {
+  const people = ctx.slots.people ?? 1;
+  const { style, service } = await resolveService(ctx.shop.id, ctx.slots.styleId, ctx.slots.gender);
+  const styleItem = pickedStyle ?? (style ? toStyleItem(style) : undefined);
+  const [stylistRows, schedule] = await Promise.all([
+    db.stylist.findMany({ where: { shopId: ctx.shop.id, active: true }, orderBy: { id: "asc" } }),
+    buildThreeDaySchedule(ctx.shop, service.durationMin * people),
+  ]);
+  const stylists: StylistOption[] = [
+    { id: "any", name: "不指定", role: "最快可约", isDefault: true },
+    ...stylistRows.map((s) => ({ id: s.id, name: s.name })),
+  ];
+  return {
+    type: "slot_picker",
+    style: styleItem,
+    serviceName: service.name,
+    priceText: `${fmtPrice(service.priceCents)} 起`,
+    durationMin: service.durationMin,
+    stylists,
+    schedule,
+    people,
+  };
+}
+
 // ───────────────────────── 确定性通道（按钮与卡片动作，不调用大模型） ─────────────────────────
 
 export async function runHaircutAction(ctx: HaircutCtx, action: HaircutAction, out: TurnWriter<Card>): Promise<void> {
@@ -45,7 +71,7 @@ export async function runHaircutAction(ctx: HaircutCtx, action: HaircutAction, o
       if (action.name === "styles") {
         out.say("给你挑了几款店里的人气发型👇 点一下就能选中");
         await invoke(searchStylesTool, ctx, out, {});
-        out.suggest(["男士发型", "女士发型", "我要预约"]);
+        out.suggest(["男士发型", "女士发型", "预约理发"]);
       } else if (action.name === "shop") {
         out.say("门店信息在这里，可以一键导航或拨号～");
         await invoke(getShopInfoTool, ctx, out);
@@ -54,7 +80,13 @@ export async function runHaircutAction(ctx: HaircutCtx, action: HaircutAction, o
         if (typeof r === "string" || !out.turn.cards.length) out.say("你还没有预约记录，要现在约一个吗？");
         else out.say("这是你最近的预约👇");
       } else {
-        await askNext(ctx, out, "好的～");
+        if (!ctx.slots.date && !ctx.slots.time) {
+          const card = await buildSlotPickerCard(ctx);
+          out.say(`好的，请选择您方便到店的时间与人数（${card.serviceName} 约 ${card.durationMin} 分钟，${card.priceText}）：`);
+          out.apply({ result: "ok", cards: [card] });
+        } else {
+          await askNext(ctx, out, "好的～");
+        }
       }
       break;
     case "show_styles":
@@ -72,7 +104,24 @@ export async function runHaircutAction(ctx: HaircutCtx, action: HaircutAction, o
         break;
       }
       ctx.slots.styleId = style.id;
-      await askNext(ctx, out, `好眼光！「${style.title}」${toStyleItem(style).priceText}。`);
+      const item = toStyleItem(style);
+      if (!ctx.slots.date && !ctx.slots.time) {
+        const card = await buildSlotPickerCard(ctx, item);
+        out.say(`好眼光！「${style.title}」预计需要 ${style.service.durationMin} 分钟（${item.priceText}）。想约哪天呢？可直接点选下方时间卡片：`);
+        out.apply({ result: "ok", cards: [card], suggestions: ["今天", "明天", "后天"] });
+      } else {
+        await askNext(ctx, out, `好眼光！「${style.title}」${item.priceText}。`);
+      }
+      break;
+    }
+    case "pick_slot": {
+      ctx.slots.date = action.date;
+      ctx.slots.time = action.time;
+      ctx.slots.people = action.people ?? ctx.slots.people ?? 1;
+      if (action.stylistName && action.stylistName !== "不指定") {
+        ctx.slots.remark = `指定${action.stylistName}`;
+      }
+      await askNext(ctx, out, "好的，");
       break;
     }
   }

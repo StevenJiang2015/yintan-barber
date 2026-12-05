@@ -1,6 +1,7 @@
 import { db } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { addDays, shDate, todaySh, weekdayOf } from "@/core/time";
+import { addDays, dayLabel, shDate, shParts, todaySh, weekdayOf } from "@/core/time";
+import type { ScheduleDay } from "../cards";
 import type { OpenHours } from "./shop";
 import { BOOKING_WINDOW_DAYS, LEAD_MINUTES } from "../workflow";
 
@@ -64,4 +65,27 @@ export function withinHours(shop: ShopLike, date: string, time: string, duration
   if (!hours) return false;
   const start = shDate(date, time).getTime();
   return start >= shDate(date, hours[0]).getTime() && start + durationMin * 60000 <= shDate(date, hours[1]).getTime();
+}
+
+const DISPLAY_TIMES = ["09:30", "10:30", "14:00", "15:00", "16:30", "19:00"] as const;
+
+/** 构建未来 3 天的可视化排期（用于对话内“选择到店时间”卡片，数据均来自真实可用时段） */
+export async function buildThreeDaySchedule(shop: ShopLike, durationMin: number, now = new Date()): Promise<ScheduleDay[]> {
+  const today = todaySh(now);
+  const dates = [today, addDays(today, 1), addDays(today, 2)];
+  return Promise.all(
+    dates.map(async (date) => {
+      const free = await listFreeTimes(shop, date, durationMin, now);
+      const freeSet = new Set(free);
+      const p = shParts(shDate(date, "12:00"));
+      const shortDate = `${String(p.m).padStart(2, "0")}/${String(p.d).padStart(2, "0")}`;
+      const slots = DISPLAY_TIMES.filter((t) => withinHours(shop, date, t, durationMin)).map((time) => ({
+        time,
+        available: freeSet.has(time),
+      }));
+      const availCount = slots.filter((s) => s.available).length;
+      const status: ScheduleDay["status"] = availCount === 0 ? "已满" : availCount <= 3 ? "紧张" : "可约";
+      return { date, label: dayLabel(date, now), shortDate, status, slots };
+    }),
+  );
 }

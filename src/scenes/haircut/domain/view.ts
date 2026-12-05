@@ -24,6 +24,7 @@ export function toBookingView(b: BookingWithRefs, opts: { forMerchant?: boolean 
     serviceName: b.service.name,
     styleTitle: b.style?.title,
     priceText: fmtPrice(b.priceCents),
+    durationMin: b.service.durationMin * b.people,
     remark: b.remark ?? undefined,
     area: b.area ?? undefined,
     reviewed: !!b.review,
