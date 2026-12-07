@@ -93,7 +93,7 @@ npm run cron:local
 | `WECHAT_MODE` | `off` / `test` / `prod` | 测试号或正式服务号，需要填写 `WECHAT_APPID`、`WECHAT_SECRET`、`WECHAT_TOKEN`、`WECHAT_TPL_GENERIC` |
 | `SMS_MODE` | `mock` / `aliyun` | `mock` 模式下验证码固定为 `123456`，通知只写日志。`aliyun` 模式尚未接入，见架构文档第 7 节 |
 | `DEMO_MODE` | `true` / `false` | 开启后，可使用“快进”功能，商家链接只校验签名。正式上线前必须关闭 |
-| `IMAGE_BASE_URL` | OSS Bucket 地址 | 留空时使用内置占位图 |
+| `IMAGE_BASE_URL` | OSS Bucket 地址 | 留空时：`imageKeys` 里的完整 http(s) 地址直接使用（演示用 Unsplash 图），其余 key 用内置占位图 |
 
 ## 部署
 

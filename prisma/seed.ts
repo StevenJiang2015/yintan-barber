@@ -3,7 +3,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 
 // 演示数据：1 家店、1 位默认理发师、5 个服务项目、21 款发型。可重复执行（upsert）。
-// 图片 key 对应 OSS 中的对象；未配置 IMAGE_BASE_URL 时显示内置占位图。
+// 图片 key 可以是 OSS 对象 key，也可以是完整图片地址（见 src/core/images.ts）；当前使用 Unsplash 免费授权图作为演示图，
+// 正式上线请换成店家实拍图并上传 OSS。
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 const SHOP = "yintan-01";
 
@@ -14,6 +15,23 @@ const services = [
   { id: "svc-perm", name: "烫发造型", priceCents: 12800, durationMin: 120 },
   { id: "svc-dye", name: "染发", priceCents: 16800, durationMin: 120 },
 ];
+
+const unsplash = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=400&q=80`;
+const PHOTO = {
+  chair: unsplash("1585747860715-2ba37e788b70"), // 复古理发椅，砖墙与暖光
+  salon: unsplash("1560066984-138dadb4c035"), // 明亮的现代美发店
+  senior: unsplash("1503951914875-452162b0f3f1"), // 理发师为长者修面
+  wavy: unsplash("1522337360788-8b13dee7a37e"), // 柔顺的栗色长卷发
+  fade: unsplash("1630827020718-3433092696e7"), // 男士渐变短发侧面
+};
+// 发型图按类别配图（演示用）：同一张图对应一类发型，换成店家实拍后直接改 imageKeys 即可
+const photoFor: Record<string, string> = {
+  "m-01": PHOTO.fade, "m-02": PHOTO.chair, "m-03": PHOTO.salon, "m-04": PHOTO.fade, "m-05": PHOTO.senior,
+  "m-06": PHOTO.chair, "m-07": PHOTO.salon, "m-08": PHOTO.senior, "m-09": PHOTO.fade,
+  "f-01": PHOTO.wavy, "f-02": PHOTO.salon, "f-03": PHOTO.wavy, "f-04": PHOTO.wavy, "f-05": PHOTO.wavy,
+  "f-06": PHOTO.wavy, "f-07": PHOTO.salon, "f-08": PHOTO.wavy, "f-09": PHOTO.senior, "f-10": PHOTO.salon,
+  "k-01": PHOTO.salon, "k-02": PHOTO.senior,
+};
 
 type S = [id: string, title: string, gender: string, length: string, service: string, tags: string[], description: string];
 const styles: S[] = [
@@ -55,10 +73,10 @@ async function main() {
     confirmTimeoutMin: 30,
     ownerPhone: "13800000000",
     banners: [
-      { kind: "style", image: "styles/m-01.jpg", styleId: "m-01", title: "韩式纹理短发" },
-      { kind: "style", image: "styles/f-04.jpg", styleId: "f-04", title: "优雅短卷发" },
-      { kind: "shop", image: "shop/front.jpg", title: "银滩造型" },
-      { kind: "style", image: "styles/f-02.jpg", styleId: "f-02", title: "气质锁骨发" },
+      { kind: "style", image: PHOTO.fade, styleId: "m-01", title: "韩式纹理短发" },
+      { kind: "style", image: PHOTO.wavy, styleId: "f-04", title: "优雅短卷发" },
+      { kind: "shop", image: PHOTO.chair, title: "银滩造型" },
+      { kind: "style", image: PHOTO.salon, styleId: "f-02", title: "气质锁骨发" },
     ],
   };
   await db.shop.upsert({ where: { id: SHOP }, create: { id: SHOP, ...shopData }, update: shopData });
@@ -69,7 +87,7 @@ async function main() {
     await db.service.upsert({ where: { id: s.id }, create: { ...s, shopId: SHOP }, update: s });
   }
   for (const [i, [id, title, gender, length, serviceId, tags, description]] of styles.entries()) {
-    const data = { title, gender, length, serviceId, tags, description, imageKeys: [`styles/${id}.jpg`], sort: i, shopId: SHOP };
+    const data = { title, gender, length, serviceId, tags, description, imageKeys: [photoFor[id]], sort: i, shopId: SHOP };
     await db.style.upsert({ where: { id }, create: { id, ...data }, update: data });
   }
   console.log(`✅ 种子数据完成：1 家店、${services.length} 个服务、${styles.length} 款发型`);

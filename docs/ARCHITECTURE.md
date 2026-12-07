@@ -350,7 +350,7 @@ ALTER TABLE "Booking" ADD CONSTRAINT "booking_no_overlap"
 | 1 | 阿里云短信 SDK 接入（签名和模板审核通过后） | `src/core/adapters/sms.ts` → `aliyunSend` |
 | 2 | 阿里云内容安全（文本审核）——**合规必需** | `src/core/adapters/moderation.ts` |
 | 3 | 正式服务号：安全模式 AES 解密，以及类目模板字段映射 | `src/app/api/wechat/route.ts`、`src/core/adapters/wechat.ts` |
-| 4 | 发型实拍图上传 OSS，并配置 `IMAGE_BASE_URL` | `prisma/seed.ts` 中的 `imageKeys` |
+| 4 | 发型实拍图上传 OSS，并配置 `IMAGE_BASE_URL`（当前演示图是 Unsplash 外链，`images.unsplash.com` 在国内较慢，且 21 款发型按类别共用 5 张图，上线前必须替换） | `prisma/seed.ts` 中的 `imageKeys`、`PHOTO` |
 | 5 | 评价“AI 追问”生成摘要（`Review.aiSummary`）；目前只保存原话 | `src/scenes/haircut/fallback.ts` → `interceptHaircutReview` |
 | 6 | 多实例生产环境的限流改用数据库或 Redis（当前为进程内限流） | `src/core/http.ts` → `rateLimit` |
 | 7 | 用户协议、隐私政策正式文本；对话记录 180 天清理任务 | — |
