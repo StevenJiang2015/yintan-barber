@@ -19,6 +19,15 @@ import { jobHandlers, resolveSceneId, sceneIds, withScene } from "../src/scenes"
 import { haircutScene } from "../src/scenes/haircut";
 import { HAIRCUT_TIME_OPTIONS } from "../src/scenes/haircut/fallback";
 import { HAIRCUT_JOBS } from "../src/scenes/haircut/domain/jobs";
+import { evaluateBookingMerchantAccess } from "../src/scenes/haircut/domain/merchant";
+import {
+  signMerchantLink,
+  signProposal,
+  signShopBind,
+  verifyMerchantLink,
+  verifyProposal,
+  verifyShopBind,
+} from "../src/scenes/haircut/domain/tokens";
 
 test("defineTool 单一 Zod 定义自动导出 OpenAI JSON Schema 并保持强校验", async () => {
   const defs = toOpenAITools(haircutScene.tools);
@@ -216,3 +225,90 @@ test("时间解析：核心默认不推断上下午，场景通过参数决定�
   assert.equal(parseTime("下午三点半"), "15:30");
   assert.equal(parseTime("5点一个人", HAIRCUT_TIME_OPTIONS), "17:00");
 });
+
+test("理发令牌带场景前缀：拒绝无前缀或跨场景伪造令牌", async () => {
+  const proposal = await signProposal({
+    uid: "u1",
+    shopId: "shop-a",
+    serviceId: "svc-a",
+    startAt: new Date(Date.now() + 3600e3).toISOString(),
+    people: 1,
+    priceCents: 3800,
+  });
+  assert.equal((await verifyProposal(proposal))?.shopId, "shop-a");
+
+  const legacyProposal = await signToken("proposal", { uid: "u1", shopId: "shop-a" }, "5m");
+  const rentalProposal = await signToken("rental:proposal", { uid: "u1", shopId: "shop-a" }, "5m");
+  assert.equal(await verifyProposal(legacyProposal), null);
+  assert.equal(await verifyProposal(rentalProposal), null);
+
+  const mLink = await signMerchantLink("b1", "shop-a");
+  assert.deepEqual(
+    { bid: (await verifyMerchantLink(mLink))?.bid, shopId: (await verifyMerchantLink(mLink))?.shopId },
+    { bid: "b1", shopId: "shop-a" },
+  );
+  assert.equal(await verifyMerchantLink(await signToken("merchant", { bid: "b1", shopId: "shop-a" }, "5m")), null);
+
+  const bind = await signShopBind("shop-a");
+  assert.equal((await verifyShopBind(bind))?.shopId, "shop-a");
+  assert.equal(await verifyShopBind(await signToken("bind", { shopId: "shop-a" }, "5m")), null);
+});
+
+test("多店商家鉴权：严格按预约所属 shopId 判权，拦截跨店越权", () => {
+  const shopB = { id: "shop-b", ownerUserId: "owner-b", ownerOpenid: "wx-b" };
+  const ownerA = { id: "owner-a", openid: "wx-a" };
+  const ownerB = { id: "owner-b", openid: "wx-b" };
+
+  // A 店店主尝试操作 B 店预约 → 必须拒绝
+  const crossShop = evaluateBookingMerchantAccess({
+    bookingId: "booking-b1",
+    shop: shopB,
+    user: ownerA,
+    sig: null,
+    demo: true,
+  });
+  assert.equal(crossShop.owner, false);
+  assert.equal(crossShop.ok, false);
+
+  // 伪造或串店的签名链接（bid 相同但 shopId 不匹配）→ 即使在演示模式也必须拒绝
+  const wrongShopSig = evaluateBookingMerchantAccess({
+    bookingId: "booking-b1",
+    shop: shopB,
+    user: ownerA,
+    sig: { bid: "booking-b1", shopId: "shop-a" },
+    demo: true,
+  });
+  assert.equal(wrongShopSig.sigOk, false);
+  assert.equal(wrongShopSig.ok, false);
+
+  // 合法的 B 店签名链接：演示模式允许，正式环境（demo=false）拒绝非店主
+  const demoAllowed = evaluateBookingMerchantAccess({
+    bookingId: "booking-b1",
+    shop: shopB,
+    user: ownerA,
+    sig: { bid: "booking-b1", shopId: "shop-b" },
+    demo: true,
+  });
+  assert.equal(demoAllowed.ok, true);
+
+  const prodBlocked = evaluateBookingMerchantAccess({
+    bookingId: "booking-b1",
+    shop: shopB,
+    user: ownerA,
+    sig: { bid: "booking-b1", shopId: "shop-b" },
+    demo: false,
+  });
+  assert.equal(prodBlocked.ok, false);
+
+  // B 店店主本人 → 正式环境放行
+  const ownerAllowed = evaluateBookingMerchantAccess({
+    bookingId: "booking-b1",
+    shop: shopB,
+    user: ownerB,
+    sig: null,
+    demo: false,
+  });
+  assert.equal(ownerAllowed.owner, true);
+  assert.equal(ownerAllowed.ok, true);
+});
+

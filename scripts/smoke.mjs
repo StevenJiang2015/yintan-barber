@@ -64,6 +64,10 @@ async function resetLocalData() {
   const db = new pg.Client(url);
   await db.connect();
   await db.query(`TRUNCATE "BookingEvent", "Review", "Booking", "Message", "Conversation", "Job", "NotifyLog", "SmsCode";
+    DELETE FROM "Style" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Service" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Stylist" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Shop" WHERE id = 'yintan-02';
     UPDATE "Shop" SET "ownerUserId" = NULL, "ownerOpenid" = NULL; DELETE FROM "User";`);
   await db.end();
 }
@@ -115,8 +119,10 @@ async function main() {
 
   // 4. 店主绑定 → 工作台 → 确认 A
   const m = new Client();
-  const bind = await m.req("/api/merchant/bind", { body: { token: await sign({ p: "bind", shopId: "yintan-01" }) } });
-  check("店主绑定", bind.json.ok === true);
+  const legacyBind = await m.req("/api/merchant/bind", { body: { token: await sign({ p: "bind", shopId: "yintan-01" }) } });
+  check("无场景前缀的旧绑定令牌被拒绝", legacyBind.status === 400);
+  const bind = await m.req("/api/merchant/bind", { body: { token: await sign({ p: "haircut:bind", shopId: "yintan-01" }) } });
+  check("店主绑定（haircut:bind）", bind.json.ok === true);
   const list = await m.req("/api/merchant/bookings");
   check("工作台看到待确认预约", list.json.pending?.some((x) => x.id === bA.id), `${list.json.pending?.length} 条`);
   const conf = await m.req(`/api/bookings/${bA.id}/action`, { body: { action: "confirm" } });
@@ -124,12 +130,18 @@ async function main() {
   const hist = await a.req("/api/chat/history");
   check("用户对话中出现“店家已确认”通知", JSON.stringify(hist.json).includes("店家已确认"));
 
-  // 5. 演示模式：非店主凭签名链接拒绝 B；无签名被拒绝
+  // 5. 演示模式：非店主凭签名链接拒绝 B；无签名或错店签名被拒绝
   const x = new Client();
   const bId = bookedB.json.booking.id;
   const noSig = await x.req(`/api/bookings/${bId}/action`, { body: { action: "reject" } });
   check("无签名的非店主不能操作", noSig.status === 403);
-  const rej = await x.req(`/api/bookings/${bId}/action`, { body: { action: "reject", reason: "该时段已满", t: await sign({ p: "merchant", bid: bId }) } });
+  const wrongShopSig = await x.req(`/api/bookings/${bId}/action`, {
+    body: { action: "reject", reason: "测试", t: await sign({ p: "haircut:merchant", bid: bId, shopId: "yintan-02" }) },
+  });
+  check("串店签名链接被拒绝 403", wrongShopSig.status === 403);
+  const rej = await x.req(`/api/bookings/${bId}/action`, {
+    body: { action: "reject", reason: "该时段已满", t: await sign({ p: "haircut:merchant", bid: bId, shopId: "yintan-01" }) },
+  });
   check("签名链接拒绝 → REJECTED", rej.json.booking?.status === "REJECTED");
 
   // 6. 定时任务接口鉴权
@@ -151,10 +163,84 @@ async function main() {
   await db.connect();
   const logs = await db.query(`SELECT event, channel, ok FROM "NotifyLog" ORDER BY "createdAt"`);
   const review = await db.query(`SELECT rating, comment FROM "Review" WHERE "bookingId" = $1`, [bA.id]);
-  await db.end();
   const events = new Set(logs.rows.map((l) => l.event));
   check("通知已投递（新预约/确认/拒绝/评价邀请）", ["merchant_new", "user_confirmed", "user_rejected", "user_review"].every((e) => events.has(e)), [...events].join(","));
   check("评价落库", review.rows[0]?.rating === 5 && review.rows[0]?.comment === "手艺好");
+
+  // 9. 多店安全隔离：新建临时 B 店，验证错店落库拦截 & A 店店主无法越权操作 B 店预约
+  await db.query(`
+    INSERT INTO "Shop" (id, name, intro, address, lat, lng, phone, "openHours")
+    VALUES ('yintan-02', '银滩二店', '测试门店', '银滩西区', 36.8, 121.6, '13800000002', '[["09:00","21:00"],["09:00","21:00"],["09:00","21:00"],["09:00","21:00"],["09:00","21:00"],["09:00","21:00"],["09:00","21:00"]]')
+    ON CONFLICT (id) DO NOTHING;
+    INSERT INTO "Stylist" (id, "shopId", name) VALUES ('st-02', 'yintan-02', '二店师傅') ON CONFLICT (id) DO NOTHING;
+    INSERT INTO "Service" (id, "shopId", name, "durationMin", "priceCents", "defaultFor")
+    VALUES ('svc-02', 'yintan-02', '二店洗剪吹', 30, 4800, ARRAY['any']) ON CONFLICT (id) DO NOTHING;
+  `);
+
+  const u2 = new Client();
+  const u2Session = await u2.req("/api/session");
+  const u2Id = u2Session.json.user.id;
+  const u2Phone = phone();
+  await u2.req("/api/sms/send", { body: { phone: u2Phone } });
+  const startB2 = new Date(`${shTomorrow}T11:00:00+08:00`).toISOString();
+
+  // 9a. A 店令牌混入 B 店服务项目 → 400 拦截
+  const crossServiceToken = await sign({
+    p: "haircut:proposal",
+    uid: u2Id,
+    shopId: "yintan-01",
+    serviceId: "svc-02",
+    startAt: startB2,
+    people: 1,
+    priceCents: 4800,
+  });
+  const crossServiceRes = await u2.req("/api/bookings", {
+    body: { token: crossServiceToken, idempotencyKey: crypto.randomUUID(), agree: true, phone: u2Phone, code: "123456" },
+  });
+  check("跨店项目提案令牌被拦截 400", crossServiceRes.status === 400, JSON.stringify(crossServiceRes.json));
+
+  // 9b. B 店合法提案令牌 → 必须落入 B 店，而不是默认 A 店
+  const shopBToken = await sign({
+    p: "haircut:proposal",
+    uid: u2Id,
+    shopId: "yintan-02",
+    serviceId: "svc-02",
+    startAt: startB2,
+    people: 1,
+    priceCents: 4800,
+  });
+  const shopBBook = await u2.req("/api/bookings", {
+    body: { token: shopBToken, idempotencyKey: crypto.randomUUID(), agree: true, phone: u2Phone, code: "123456" },
+  });
+  const b2Id = shopBBook.json.booking?.id;
+  const b2Row = b2Id ? await db.query(`SELECT "shopId" FROM "Booking" WHERE id = $1`, [b2Id]) : { rows: [] };
+  check("B 店提案准确落入 B 店（yintan-02）", shopBBook.status === 200 && b2Row.rows[0]?.shopId === "yintan-02", b2Row.rows[0]?.shopId);
+
+  // 9c. A 店店主尝试查看或确认 B 店预约 → 403 越权拦截，且工作台看不到 B 店订单
+  const crossGet = await m.req(`/api/bookings/${b2Id}`);
+  const crossAct = await m.req(`/api/bookings/${b2Id}/action`, { body: { action: "confirm" } });
+  const mListAfter = await m.req("/api/merchant/bookings");
+  const leakedInList = [...(mListAfter.json.pending ?? []), ...(mListAfter.json.confirmed ?? [])].some((x) => x.id === b2Id);
+  check("A 店店主查看 B 店预约被拒 403", crossGet.status === 403, String(crossGet.status));
+  check("A 店店主操作 B 店预约被拒 403", crossAct.status === 403, String(crossAct.status));
+  check("A 店工作台不泄露 B 店预约", !leakedInList);
+
+  // 9d. B 店店主绑定后，可看到并确认 B 店预约
+  const m2 = new Client();
+  const bind2 = await m2.req("/api/merchant/bind", { body: { token: await sign({ p: "haircut:bind", shopId: "yintan-02" }) } });
+  const m2List = await m2.req("/api/merchant/bookings");
+  const m2Conf = await m2.req(`/api/bookings/${b2Id}/action`, { body: { action: "confirm" } });
+  check("B 店店主绑定并确认 B 店预约成功", bind2.json.ok === true && m2List.json.pending?.some((x) => x.id === b2Id) && m2Conf.json.booking?.status === "CONFIRMED");
+
+  // 清理临时 B 店数据，保持本地库干净
+  await db.query(`
+    DELETE FROM "BookingEvent" WHERE "bookingId" IN (SELECT id FROM "Booking" WHERE "shopId" = 'yintan-02');
+    DELETE FROM "Booking" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Service" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Stylist" WHERE "shopId" = 'yintan-02';
+    DELETE FROM "Shop" WHERE id = 'yintan-02';
+  `);
+  await db.end();
 
   console.log(failures ? `\n❌ ${failures} 项失败` : "\n🎉 全部通过");
   process.exit(failures ? 1 : 0);

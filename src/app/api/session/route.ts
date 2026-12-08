@@ -3,7 +3,7 @@ import { db } from "@/core/db";
 import { env } from "@/core/env";
 import { handle } from "@/core/http";
 import { imageUrl } from "@/core/images";
-import { isShopOwner } from "@/scenes/haircut/domain/merchant";
+import { findOwnedShops } from "@/scenes/haircut/domain/merchant";
 import { getOrCreateUser } from "@/core/session";
 import { getShop, toShopInfo } from "@/scenes/haircut/domain/shop";
 import { maskPhone } from "@/core/phone";
@@ -16,13 +16,14 @@ type Banner = { kind: "style" | "shop"; image: string; styleId?: string; title?:
 export const GET = handle(async () => {
   const user = await getOrCreateUser();
   const shop = await getShop();
-  const [active, featured] = await Promise.all([
+  const [active, featured, ownedShops] = await Promise.all([
     db.booking.findFirst({
       where: { userId: user.id, status: { in: ["PENDING", "CONFIRMED"] }, endAt: { gt: new Date() } },
       include: bookingInclude,
       orderBy: { startAt: "asc" },
     }),
     findStyles(shop.id, { take: 6 }),
+    findOwnedShops(user),
   ]);
   const e = env();
   return NextResponse.json({
@@ -34,7 +35,7 @@ export const GET = handle(async () => {
     },
     featuredStyles: featured.items,
     totalStyles: featured.total,
-    isOwner: isShopOwner(shop, user),
+    isOwner: ownedShops.length > 0,
     active: active ? toBookingView(active) : null,
     demo: e.demo,
     smsMock: e.SMS_MODE === "mock",

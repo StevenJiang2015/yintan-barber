@@ -138,7 +138,7 @@ export const prepareBookingTool = defineTool({
   kind: "propose",
   schema: z.object({}),
   async run(ctx: HaircutCtx): Promise<{ result: unknown; cards?: Card[] }> {
-    const r = await proposeBooking(ctx.user, ctx.slots);
+    const r = await proposeBooking(ctx.user, ctx.slots, ctx.shop.id);
     if (!r.ok) return { result: { error: r.error } };
     return { result: { ok: true, note: "已展示确认卡，请用户核对后点击【确认预约】" }, cards: [r.card] };
   },
