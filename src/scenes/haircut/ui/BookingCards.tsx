@@ -205,6 +205,20 @@ export function BookingStatusCard({ card, h }: { card: Extract<Card, { type: "bo
   const shop = h.session?.shop;
   const closed = b.status === "CANCELLED" || b.status === "REJECTED" || b.status === "EXPIRED";
 
+  // 收到系统事件（如店家确认）后会话刷新，同步拉取最新状态，避免卡片停留在旧状态
+  const session = h.session;
+  const bookingId = b.id;
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    api<{ booking: BookingView }>(`/api/bookings/${bookingId}`)
+      .then((res) => alive && setB(res.booking))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [session, bookingId]);
+
   async function cancel() {
     if (!window.confirm(`确定取消 ${b.startText} 的预约吗？`)) return;
     try {

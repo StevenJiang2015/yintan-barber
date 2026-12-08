@@ -7,8 +7,8 @@ import { signMerchantLink } from "./tokens";
 
 export type NotifyEvent = HaircutNotifyEvent;
 
-export async function merchantLink(bookingId: string) {
-  const t = await signMerchantLink(bookingId);
+export async function merchantLink(bookingId: string, shopId: string) {
+  const t = await signMerchantLink(bookingId, shopId);
   return `${env().baseUrl}/?m=${bookingId}&t=${encodeURIComponent(t)}`;
 }
 
@@ -21,7 +21,7 @@ export async function notifyBooking(event: NotifyEvent, bookingId: string) {
   const spec = buildHaircutNotification(
     event,
     b,
-    { baseUrl: env().baseUrl, merchantUrl: await merchantLink(b.id) },
+    { baseUrl: env().baseUrl, merchantUrl: await merchantLink(b.id, b.shopId) },
     maskPhone(b.user.phone),
   );
   return deliver(event, spec.to, spec.message, { allChannels: spec.allChannels });

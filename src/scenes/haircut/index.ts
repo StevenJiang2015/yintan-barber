@@ -37,6 +37,9 @@ export const haircutScene = defineScene<HaircutCtx, HaircutSlots, HaircutAction,
       if (style) return { cards: [{ type: "picked_style", style: toStyleItem(style) }] };
       return { content: "选一款发型" };
     }
+    if (action.type === "show_booking") {
+      return { content: "查看我的预约" };
+    }
     if (action.type === "quick") {
       return { content: HAIRCUT_QUICK_LABELS[action.name] };
     }

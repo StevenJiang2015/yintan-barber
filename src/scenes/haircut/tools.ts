@@ -138,7 +138,7 @@ export const prepareBookingTool = defineTool({
   kind: "propose",
   schema: z.object({}),
   async run(ctx: HaircutCtx): Promise<{ result: unknown; cards?: Card[] }> {
-    const r = await proposeBooking(ctx.user, ctx.slots);
+    const r = await proposeBooking(ctx.user, ctx.slots, ctx.shop.id);
     if (!r.ok) return { result: { error: r.error } };
     return { result: { ok: true, note: "已展示确认卡，请用户核对后点击【确认预约】" }, cards: [r.card] };
   },
@@ -150,12 +150,23 @@ export const getMyBookingsTool = defineTool({
   kind: "read",
   schema: z.object({}),
   async run(ctx: HaircutCtx): Promise<{ result: unknown; cards: Card[] }> {
-    const list = await db.booking.findMany({
-      where: { userId: ctx.user.id },
-      include: bookingInclude,
-      orderBy: { startAt: "desc" },
-      take: 3,
-    });
+    // 进行中的预约（待确认/已确认且未结束）优先，其后才是历史记录，避免被更晚开始的已取消/已完成记录挤掉
+    const [upcoming, history] = await Promise.all([
+      db.booking.findMany({
+        where: { userId: ctx.user.id, status: { in: ["PENDING", "CONFIRMED"] }, endAt: { gt: new Date() } },
+        include: bookingInclude,
+        orderBy: { startAt: "asc" },
+        take: 3,
+      }),
+      db.booking.findMany({
+        where: { userId: ctx.user.id },
+        include: bookingInclude,
+        orderBy: { startAt: "desc" },
+        take: 6,
+      }),
+    ]);
+    const seen = new Set(upcoming.map((b) => b.id));
+    const list = [...upcoming, ...history.filter((b) => !seen.has(b.id))].slice(0, 3);
     const views = list.map((b) => toBookingView(b));
     return {
       result: views.length ? views.map((v) => `${v.bookingNo} ${v.startText} ${v.statusText}`) : "没有预约记录",

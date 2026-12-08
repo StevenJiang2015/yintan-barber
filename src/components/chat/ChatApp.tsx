@@ -329,7 +329,7 @@ function UserChat({ reviewId }: { reviewId: string | null }) {
         {active && (
           <button
             type="button"
-            onClick={() => sendText("我的预约")}
+            onClick={() => send({ action: { type: "show_booking", bookingId: active.id } }, { role: "user", content: "查看我的预约" })}
             disabled={busy}
             className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 border-b border-teal-100 bg-teal-50/80 px-4 py-2 text-left text-xs transition hover:bg-teal-50"
           >

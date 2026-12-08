@@ -111,6 +111,7 @@ export type HaircutSlots = {
 /** 理发场景的结构化交互动作（单一 Zod 定义，供接口校验与前端类型共享） */
 export const haircutActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("quick"), name: z.enum(["styles", "book", "shop", "mine"]) }),
+  z.object({ type: z.literal("show_booking"), bookingId: z.string().min(1).max(64) }),
   z.object({ type: z.literal("pick_style"), styleId: z.string() }),
   z.object({ type: z.literal("show_styles"), gender: z.enum(["male", "female"]).optional() }),
   z.object({

@@ -16,6 +16,7 @@
     "cron:local": "node scripts/cron-local.mjs",
     "merchant:link": "tsx scripts/merchant-link.ts",
     "test:scene": "tsx --test scripts/scene.test.ts",
+    "test:ui": "tsx --test scripts/booking-card.test.tsx",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
@@ -40,6 +42,7 @@
     "embedded-postgres": "17.10.0-beta.17",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "happy-dom": "^21.0.4",
     "prisma": "^7.10.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
