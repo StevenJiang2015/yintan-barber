@@ -7,6 +7,7 @@ import type { HaircutAction, HaircutMessageCard as Card, StyleItem, StylistOptio
 import { buildThreeDaySchedule, checkDate } from "./domain/availability";
 import { resolveService } from "./domain/booking";
 import { hoursText } from "./domain/shop";
+import { bookingInclude, toBookingView } from "./domain/view";
 import { HAIRCUT_FALLBACK_SUGGESTIONS, type HaircutCtx } from "./prompt";
 import {
   checkAvailabilityTool,
@@ -89,6 +90,17 @@ export async function runHaircutAction(ctx: HaircutCtx, action: HaircutAction, o
         }
       }
       break;
+    case "show_booking": {
+      const booking = await db.booking.findFirst({ where: { id: action.bookingId, userId: ctx.user.id }, include: bookingInclude });
+      if (!booking) {
+        out.say("没有找到这条预约记录，可以看看你最近的预约👇");
+        await invoke(getMyBookingsTool, ctx, out);
+        break;
+      }
+      out.say("这是你的预约👇");
+      out.apply({ result: "ok", cards: [{ type: "booking_status", booking: toBookingView(booking) }] });
+      break;
+    }
     case "show_styles":
       out.say(action.gender === "female" ? "女士发型推荐👇" : action.gender === "male" ? "男士发型推荐👇" : "发型推荐👇");
       await invoke(searchStylesTool, ctx, out, { gender: action.gender });
