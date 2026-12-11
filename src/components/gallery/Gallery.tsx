@@ -63,7 +63,7 @@ export default function Gallery({ mode }: { mode: "overlay" | "page" }) {
     <div className="min-h-dvh bg-[#EFECE6] text-[#1F2937]">
       <div className="mx-auto min-h-dvh max-w-md bg-[#FAF8F5] pb-24 shadow-[0_0_40px_rgba(0,0,0,0.06)]">
         {/* 顶部吸顶栏（与首页风格统一） */}
-        <header className="sticky top-0 z-10 border-b border-gray-200/80 bg-white/95 backdrop-blur-md">
+        <header className="sticky top-0 z-20 border-b border-gray-200/80 bg-white/95 backdrop-blur-md">
           <div className="flex items-center justify-between px-3.5 py-3">
             <button
               type="button"
@@ -109,7 +109,7 @@ export default function Gallery({ mode }: { mode: "overlay" | "page" }) {
               return (
                 <div
                   key={s.id}
-                  className="group relative aspect-[3/4] overflow-hidden rounded-2xl border border-black/5 bg-gray-900 shadow-xs"
+                  className="group relative isolate aspect-[3/4] overflow-hidden rounded-2xl border border-black/5 bg-gray-900 shadow-xs"
                 >
                   <button type="button" onClick={() => setViewing(i)} className="block h-full w-full cursor-pointer text-left">
                     <StyleVisual style={s} />
