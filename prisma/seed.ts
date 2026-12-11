@@ -17,21 +17,35 @@ const services = [
 ];
 
 const unsplash = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=400&q=80`;
-const PHOTO = {
-  chair: unsplash("1585747860715-2ba37e788b70"), // 复古理发椅，砖墙与暖光
-  salon: unsplash("1560066984-138dadb4c035"), // 明亮的现代美发店
-  senior: unsplash("1503951914875-452162b0f3f1"), // 理发师为长者修面
-  wavy: unsplash("1522337360788-8b13dee7a37e"), // 柔顺的栗色长卷发
-  fade: unsplash("1630827020718-3433092696e7"), // 男士渐变短发侧面
-};
-// 发型图按类别配图（演示用）：同一张图对应一类发型，换成店家实拍后直接改 imageKeys 即可
+// 21 款发型各自对应 1 张不重复的 Unsplash 实拍图（按发型特征匹配，正式上线请换成店家实拍并上传 OSS）
 const photoFor: Record<string, string> = {
-  "m-01": PHOTO.fade, "m-02": PHOTO.chair, "m-03": PHOTO.salon, "m-04": PHOTO.fade, "m-05": PHOTO.senior,
-  "m-06": PHOTO.chair, "m-07": PHOTO.salon, "m-08": PHOTO.senior, "m-09": PHOTO.fade,
-  "f-01": PHOTO.wavy, "f-02": PHOTO.salon, "f-03": PHOTO.wavy, "f-04": PHOTO.wavy, "f-05": PHOTO.wavy,
-  "f-06": PHOTO.wavy, "f-07": PHOTO.salon, "f-08": PHOTO.wavy, "f-09": PHOTO.senior, "f-10": PHOTO.salon,
-  "k-01": PHOTO.salon, "k-02": PHOTO.senior,
+  // ── 6 张首页轮播精选（清爽发型 + 亮丽背景：2 男士 + 4 女士）──
+  "f-03": unsplash("1698769184067-9d2739803323"), // 天蓝亮丽背景，亚洲女生清爽经典波波头
+  "m-01": unsplash("1542909168-82c3e7fdca5c"), // 明亮浅灰棚拍，亚裔男生蓬松韩式纹理短发
+  "f-02": unsplash("1531923610693-c816870f3b44"), // 纯白亮丽背景，笑容灿烂的亚洲女生气质锁骨发
+  "f-01": unsplash("1557053910-d9eadeed1c58"), // 暖橙明快背景，慵懒法式刘海微卷短发
+  "m-02": unsplash("1630005118472-7eb1b497a358"), // 阳光通透背景，两侧渐变利落美式短发
+  "f-05": unsplash("1500336624523-d727130c3328"), // 湛蓝晴空背景，灵动大波浪长卷发
+  // ── 其余 15 款发型（各不重复，贴近发型名称与人群）──
+  "m-03": unsplash("1648474484044-bb82df2f5a1f"), // 明亮背景西装男士，干练商务三七侧分
+  "m-04": unsplash("1609846685336-9cb06880bb48"), // 暖黄背景阳光青年，蓬松碎盖短发
+  "m-05": unsplash("1480455624313-e29b44bbfde1"), // 暖光户外男士，经典复古油头背头
+  "m-06": unsplash("1600878459138-e1123b37cb30"), // 纯白背景清爽男士，利落精神圆寸
+  "m-07": unsplash("1648414596876-cd3cdca6ed97"), // 阳光户外青年，中长层次潮流狼尾
+  "m-08": unsplash("1671747977100-c452f8007ac2"), // 儒雅花白发长者，精神利落短发
+  "m-09": unsplash("1703098515408-2b317412afbb"), // 近景特写，自然蓬松男士纹理烫卷发
+  "f-04": unsplash("1650091903034-5f3bb37c35d2"), // 清新青蓝背景，优雅蓬松短卷发
+  "f-06": unsplash("1619235327941-c0e47a3ac74a"), // 阳光绿意背景，亚洲女生柔顺黑长直
+  "f-07": unsplash("1713180760639-d374f06f6e29"), // 纯白明亮背景，丰盈蓬松高层次羊毛卷
+  "f-08": unsplash("1638064432604-8da1fc75de09"), // 沙龙实拍，温柔显白奶茶色染发造型
+  "f-09": unsplash("1645378999514-7ec78b1b9eaa"), // 纯白明亮背景，端庄银发长者气质短发
+  "f-10": unsplash("1574842537689-5407308d37bb"), // 极简浅灰棚拍，清爽利落齐耳短发
+  "k-01": unsplash("1597113117918-eb40fe0b84e7"), // 蓝天花田背景，开心小男孩清爽短发
+  "k-02": unsplash("1700878032566-6114a7c1119a"), // 居家自然光，慈祥长者整洁洗剪吹短发
 };
+
+// 首页轮播 6 款精选（2 男士 + 4 女士）：同时用于 shop.banners 与 Style.sort 前 6 位（首页轮播卡读取前 6 款）
+const CAROUSEL_STYLE_IDS = ["f-03", "m-01", "f-02", "f-01", "m-02", "f-05"] as const;
 
 type S = [id: string, title: string, gender: string, length: string, service: string, tags: string[], description: string];
 const styles: S[] = [
@@ -60,6 +74,7 @@ const styles: S[] = [
 
 async function main() {
   const hours = Array.from({ length: 7 }, () => ["09:00", "21:00"]);
+  const styleTitleById = Object.fromEntries(styles.map(([id, title]) => [id, title]));
   const shopData = {
     name: "银滩造型（示意店）",
     intro: "银滩人气理发店，10 年老师傅。在线预约 · 店家确认 · 到店提醒，不用排队。",
@@ -72,12 +87,12 @@ async function main() {
     maxPeople: 6,
     confirmTimeoutMin: 30,
     ownerPhone: "13800000000",
-    banners: [
-      { kind: "style", image: PHOTO.fade, styleId: "m-01", title: "韩式纹理短发" },
-      { kind: "style", image: PHOTO.wavy, styleId: "f-04", title: "优雅短卷发" },
-      { kind: "shop", image: PHOTO.chair, title: "银滩造型" },
-      { kind: "style", image: PHOTO.salon, styleId: "f-02", title: "气质锁骨发" },
-    ],
+    banners: CAROUSEL_STYLE_IDS.map((styleId) => ({
+      kind: "style" as const,
+      image: photoFor[styleId],
+      styleId,
+      title: styleTitleById[styleId],
+    })),
   };
   await db.shop.upsert({ where: { id: SHOP }, create: { id: SHOP, ...shopData }, update: shopData });
   if (!(await db.stylist.count({ where: { shopId: SHOP } }))) {
@@ -86,8 +101,11 @@ async function main() {
   for (const s of services) {
     await db.service.upsert({ where: { id: s.id }, create: { ...s, shopId: SHOP }, update: s });
   }
-  for (const [i, [id, title, gender, length, serviceId, tags, description]] of styles.entries()) {
-    const data = { title, gender, length, serviceId, tags, description, imageKeys: [photoFor[id]], sort: i, shopId: SHOP };
+  const carouselOrder = new Map<string, number>(CAROUSEL_STYLE_IDS.map((id, idx) => [id, idx]));
+  let restSort = CAROUSEL_STYLE_IDS.length;
+  for (const [id, title, gender, length, serviceId, tags, description] of styles) {
+    const sort = carouselOrder.get(id) ?? restSort++;
+    const data = { title, gender, length, serviceId, tags, description, imageKeys: [photoFor[id]], sort, shopId: SHOP };
     await db.style.upsert({ where: { id }, create: { id, ...data }, update: data });
   }
   console.log(`✅ 种子数据完成：1 家店、${services.length} 个服务、${styles.length} 款发型`);
