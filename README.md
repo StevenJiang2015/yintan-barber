@@ -31,6 +31,12 @@
   - 演示环境：Vercel Hobby + cron-job.org
   - 生产环境：阿里云 ECS + Docker Compose
 
+## Agent 架构核验与工程质量评分
+
+基于当前代码对单体 Agent 的架构归类（路由门控 + 有界 ReAct + Propose–Commit 人机确认）、规划与多次工具调用、四层记忆系统、八层验证纵深，以及与主流单体 Agent 架构的逐项对比和 12 维度工程质量评分（加权综合约 **7.0 / 10**，业务安全与执行层可靠性 9.5 / 10），详见完整报告：
+
+- [docs/AGENT_ARCHITECTURE_ASSESSMENT.md](docs/AGENT_ARCHITECTURE_ASSESSMENT.md)
+
 ## 代码结构
 
 ### 目录结构
