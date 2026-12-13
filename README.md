@@ -11,6 +11,7 @@
 - 架构与设计说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Agentic 应用技术评估与脚手架最佳实践：[docs/AGENTIC_PLAYBOOK.md](docs/AGENTIC_PLAYBOOK.md)
 - 平台底座评估（新增场景 × 商家规模化）：[docs/PLATFORM_ASSESSMENT.md](docs/PLATFORM_ASSESSMENT.md)
+- Agent 架构核验与工程质量评分：[docs/AGENT_ARCHITECTURE_ASSESSMENT.md](docs/AGENT_ARCHITECTURE_ASSESSMENT.md)
 - 原始方案：[docs/barber_booking_tech_plan_v2.md](docs/barber_booking_tech_plan_v2.md)
 
 ## 演示视频
