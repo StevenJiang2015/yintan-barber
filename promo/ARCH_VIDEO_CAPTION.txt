@@ -1,3 +1,3 @@
-AI只提议、人拍板：420行单Agent架构
+单Agent生产落地：四大核心能力全拆解
 
 开源地址：https://github.com/StevenJiang2015/yintan-barber/tree/feature/rental-v0
