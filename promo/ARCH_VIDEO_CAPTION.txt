@@ -1,0 +1,3 @@
+【简介】420行手写单Agent：AI只提议，用户拍板，代码落库
+
+开源地址：https://github.com/StevenJiang2015/yintan-barber/tree/feature/rental-v0
