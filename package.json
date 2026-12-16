@@ -16,6 +16,7 @@
     "cron:local": "node scripts/cron-local.mjs",
     "merchant:link": "tsx scripts/merchant-link.ts",
     "test:scene": "tsx --test scripts/scene.test.ts",
+    "test:agent": "tsx --test scripts/agent-loop.test.ts",
     "test:ui": "tsx --test scripts/booking-card.test.tsx",
     "smoke": "node scripts/smoke.mjs"
   },

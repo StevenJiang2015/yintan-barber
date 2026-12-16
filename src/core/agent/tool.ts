@@ -82,12 +82,28 @@ export function toOpenAITools<Ctx, TCard>(tools: readonly ToolDef<Ctx, TCard>[])
   });
 }
 
-/** 把工具校验错误格式化为模型易读的简短提示，便于模型向用户追问或修正参数 */
+/** 可安全回传给模型（并可能转述给用户）的工具错误 */
+export class ToolError extends Error {}
+
+/** 非预期异常（数据库、内部错误等）统一替换为该提示，原始错误只写服务端日志 */
+export const GENERIC_TOOL_ERROR = "工具暂时不可用，请稍后再试或换个方式询问";
+
+/** 把工具错误格式化为模型易读的简短提示；只透出校验错误与 ToolError，其余一律脱敏 */
 export function formatToolError(err: unknown): string {
   if (err instanceof z.ZodError) {
     return err.issues.map((i) => `${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}`).join("; ");
   }
-  return err instanceof Error ? err.message : String(err);
+  if (err instanceof ToolError) return err.message;
+  return GENERIC_TOOL_ERROR;
+}
+
+/** 工具结果回填模型的最大字符数，超出后只保留预览，防止 token 失控 */
+export const MAX_TOOL_RESULT_CHARS = 4000;
+
+export function serializeToolResult(result: unknown, max = MAX_TOOL_RESULT_CHARS): string {
+  const json = JSON.stringify(result ?? null) ?? "null";
+  if (json.length <= max) return json;
+  return JSON.stringify({ truncated: true, originalChars: json.length, preview: json.slice(0, max) });
 }
 
 /** 跨场景通用工具：下发 2-4 个一键快捷回复选项 */
