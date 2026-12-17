@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { chatEnvelopeSchema, handleChatTurn } from "@/core/agent/chat";
 import { handle, parseBody } from "@/core/http";
 import { getOrCreateUser } from "@/core/session";
@@ -9,5 +10,9 @@ export const maxDuration = 60;
 export const POST = handle(async (req: Request) => {
   const input = await parseBody(req, chatEnvelopeSchema);
   const user = await getOrCreateUser();
-  return withScene(input.scene, (scene) => handleChatTurn(scene, user, input));
+  return withScene(input.scene, (scene) =>
+    handleChatTurn(scene, user, input, {
+      scheduleBackground: (fn) => after(fn),
+    }),
+  );
 });

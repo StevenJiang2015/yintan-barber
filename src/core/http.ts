@@ -32,13 +32,3 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
     }
   };
 }
-
-const buckets = new Map<string, number[]>();
-/** 简单的进程内限流（Serverless 下按实例计，演示期够用；生产多实例可换成数据库或 Redis） */
-export function rateLimit(key: string, limit: number, windowMs: number) {
-  const now = Date.now();
-  const hits = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (hits.length >= limit) throw fail(429, "rate_limited", "操作太频繁，请稍后再试");
-  hits.push(now);
-  buckets.set(key, hits);
-}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CommonCard } from "@/core/cards";
+import type { NoticeCardData } from "@/core/cards";
 import type { CardHandlers } from "./types";
 
 const LEVEL = {
@@ -10,7 +10,7 @@ const LEVEL = {
 };
 
 /** 系统状态通知：居中紧凑条，可带快捷回复 */
-export function NoticeCard({ card, h }: { card: CommonCard; h: CardHandlers }) {
+export function NoticeCard({ card, h }: { card: NoticeCardData; h: CardHandlers }) {
   return (
     <div className="flex flex-col items-center gap-2">
       <div className={`max-w-[92%] rounded-xl px-3.5 py-1.5 text-center text-xs font-medium ${LEVEL[card.level]}`}>{card.text}</div>
@@ -21,7 +21,7 @@ export function NoticeCard({ card, h }: { card: CommonCard; h: CardHandlers }) {
               key={r}
               type="button"
               disabled={h.busy}
-              onClick={() => h.onReply(r)}
+              onClick={() => h.sendText(r)}
               className="cursor-pointer rounded-full border border-teal-700/40 bg-white px-3 py-1 text-xs font-medium text-teal-800 transition hover:bg-teal-50 disabled:opacity-50"
             >
               {r}

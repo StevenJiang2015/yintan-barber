@@ -3,7 +3,7 @@
 // 前端通过 src/scenes/ui.ts 的渲染器注册表按 type 分发。
 
 /** 跨场景通用卡片：系统状态通知 */
-export type CommonCard = {
+export type NoticeCardData = {
   type: "notice";
   level: "info" | "success" | "warn";
   text: string;
@@ -12,15 +12,32 @@ export type CommonCard = {
   replies?: string[];
 };
 
+/** 跨场景通用卡片：RAG 知识检索来源溯源（折叠展示，防幻觉可验证） */
+export type KnowledgeSourcesCardData = {
+  type: "knowledge_sources";
+  query?: string;
+  sources: {
+    title: string;
+    heading?: string;
+    excerpt: string;
+    score?: number;
+  }[];
+};
+
+/** 跨场景通用卡片联合 */
+export type CommonCard = NoticeCardData | KnowledgeSourcesCardData;
+
 /** 所有卡片的最小结构：以 type 区分，前端未知类型静默忽略 */
 export type CardBase = { type: string };
 
 export function isCommonCard(card: CardBase): card is CommonCard {
-  return card.type === "notice";
+  return card.type === "notice" || card.type === "knowledge_sources";
 }
 
 export function formatCommonCardNote(card: CommonCard): string {
-  return `[系统通知：${card.text}]`;
+  if (card.type === "notice") return `[系统通知：${card.text}]`;
+  const titles = [...new Set(card.sources.map((s) => s.title))].slice(0, 3).join("、");
+  return `[引用知识：${titles || "共" + card.sources.length + "条"}]`;
 }
 
 export type ChatMessage<TCard = CommonCard> = {
@@ -32,8 +49,10 @@ export type ChatMessage<TCard = CommonCard> = {
   createdAt: string;
 };
 
-/** /api/chat 返回的 NDJSON 流事件，每行一条 */
+/** /api/chat 返回的 NDJSON 流事件，每行一条（v2 新增 status 进度与 reset 洁净降级） */
 export type StreamEvent<TCard = CommonCard> =
+  | { t: "status"; d: string }
+  | { t: "reset" }
   | { t: "text"; d: string }
   | { t: "card"; d: TCard }
   | { t: "suggest"; d: string[] }

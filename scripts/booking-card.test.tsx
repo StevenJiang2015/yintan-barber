@@ -37,8 +37,8 @@ test("booking status card syncs to latest status when session refreshes", async 
   }) as typeof fetch;
 
   const card = { type: "booking_status" as const, booking: pending };
-  const mk = (session: object) =>
-    createElement(BookingStatusCard, { card, h: { session, refresh() {}, busy: false } as unknown as CardHandlers });
+  const mk = (bootstrap: object) =>
+    createElement(BookingStatusCard, { card, h: { bootstrap, refresh() {}, busy: false } as unknown as CardHandlers });
   const el = document.createElement("div");
   document.body.appendChild(el);
   const root = createRoot(el);

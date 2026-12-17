@@ -2,16 +2,30 @@ import type OpenAI from "openai";
 import { z } from "zod";
 
 /**
- * 架构级安全边界：AI 工具只允许只读查询（read）与生成签名确认卡（propose）。
- * 刻意不提供 "write"——任何写库变更都只能由用户点击卡片后经确定性业务接口完成。
+ * 架构级安全边界：AI 工具只允许只读查询（read）、会话草稿更新（draft）与生成签名确认卡（propose）。
+ * 刻意不提供 "write"——任何写库业务变更都只能由用户点击卡片后经确定性业务接口完成。
  */
-export type ToolKind = "read" | "propose";
-const ALLOWED_KINDS = new Set<ToolKind>(["read", "propose"]);
+export type ToolKind = "read" | "draft" | "propose";
+const ALLOWED_KINDS = new Set<ToolKind>(["read", "draft", "propose"]);
+
+/** 本轮工具登记到确定性事实账本的关键事实，供 V5a 输出核验使用 */
+export type ToolFacts = {
+  amountsCents?: number[];
+  discountLabels?: string[];
+  entityNames?: string[];
+  ragTopScore?: number;
+};
 
 export type ToolOutput<TCard = never> = {
   result: unknown;
   cards?: TCard[];
   suggestions?: string[];
+  facts?: ToolFacts;
+};
+
+/** 工具执行期可选运行时回调（如向前端推送 status 进度提示） */
+export type ToolRuntime = {
+  status?: (text: string) => void;
 };
 
 export interface ToolDef<Ctx, out TCard = never> {
@@ -22,7 +36,7 @@ export interface ToolDef<Ctx, out TCard = never> {
   /** 由 schema 自动导出的 JSON Schema（单一事实来源，不手写第二份） */
   readonly parameters: OpenAI.FunctionParameters;
   /** 统一执行入口：清洗 LLM 常见的 null 可选参数、经 Zod 校验后再调用实现 */
-  execute(ctx: Ctx, rawArgs?: unknown): Promise<ToolOutput<TCard>>;
+  execute(ctx: Ctx, rawArgs?: unknown, runtime?: ToolRuntime): Promise<ToolOutput<TCard>>;
 }
 
 /** 部分兼容模型会对未填的可选字段输出 null；在进入 Zod 校验前统一剥离顶层 null/undefined */
@@ -41,10 +55,10 @@ export function defineTool<S extends z.ZodType, Ctx, TCard = never>(spec: {
   description: string;
   kind: ToolKind;
   schema: S;
-  run: (ctx: Ctx, args: z.infer<S>) => Promise<ToolOutput<TCard>>;
+  run: (ctx: Ctx, args: z.infer<S>, runtime?: ToolRuntime) => Promise<ToolOutput<TCard>>;
 }): ToolDef<Ctx, TCard> {
   if (!ALLOWED_KINDS.has(spec.kind)) {
-    throw new Error(`工具 "${spec.name}" 的 kind 非法（只允许 read 或 propose）`);
+    throw new Error(`工具 "${spec.name}" 的 kind 非法（只允许 read、draft 或 propose）`);
   }
   const rawSchema = z.toJSONSchema(spec.schema, { target: "draft-7" }) as Record<string, unknown>;
   const rest = { ...rawSchema };
@@ -56,10 +70,10 @@ export function defineTool<S extends z.ZodType, Ctx, TCard = never>(spec: {
     kind: spec.kind,
     schema: spec.schema,
     parameters: rest as OpenAI.FunctionParameters,
-    async execute(ctx: Ctx, rawArgs?: unknown) {
+    async execute(ctx: Ctx, rawArgs?: unknown, runtime?: ToolRuntime) {
       const cleaned = stripNullishFields(rawArgs ?? {});
       const args = spec.schema.parse(cleaned);
-      return spec.run(ctx, args);
+      return spec.run(ctx, args, runtime);
     },
   };
 }

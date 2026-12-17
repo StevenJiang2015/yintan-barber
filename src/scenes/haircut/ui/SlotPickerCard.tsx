@@ -51,7 +51,11 @@ export function SlotPickerCard({ card, h }: { card: SlotPickerData; h: CardHandl
     if (!selectedTime || !currentDay || h.busy) return;
     const stylistName = selectedStylist?.name ?? "不指定";
     setConfirmed({ label: currentDay.label, shortDate: currentDay.shortDate, time: selectedTime, people, stylistName });
-    h.onPickSlot({ date: currentDay.date, time: selectedTime, people, stylistName });
+    const stylist = stylistName ? ` · ${stylistName}` : "";
+    h.sendAction(
+      { type: "pick_slot", date: currentDay.date, time: selectedTime, people, stylistName },
+      { role: "user", content: `选择 ${currentDay.date.slice(5).replace("-", "/")} ${selectedTime} · ${people}人${stylist}` },
+    );
   }
 
   return (

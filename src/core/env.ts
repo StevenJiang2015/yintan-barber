@@ -12,6 +12,10 @@ const schema = z.object({
   DASHSCOPE_API_KEY: z.string().default(""),
   DASHSCOPE_BASE_URL: z.string().default("https://dashscope.aliyuncs.com/compatible-mode/v1"),
   LLM_MODEL: z.string().default("qwen-plus"),
+  LLM_FAST_MODEL: z.string().default("qwen-turbo"),
+  LLM_EMBED_MODEL: z.string().default("text-embedding-v3"),
+  LLM_EMBED_DIMENSIONS: z.coerce.number().int().min(64).max(2048).default(512),
+  AI_DAILY_QUOTA: z.coerce.number().int().min(0).default(30),
 
   WECHAT_MODE: z.enum(["off", "test", "prod"]).default("off"),
   WECHAT_APPID: z.string().default(""),
@@ -27,6 +31,7 @@ const schema = z.object({
   ALIYUN_SMS_TPL_NOTIFY: z.string().default(""),
 
   IMAGE_BASE_URL: z.string().default(""),
+  MEDIA_BASE_URL: z.string().default(""),
 });
 
 type Env = z.infer<typeof schema> & { demo: boolean; baseUrl: string };

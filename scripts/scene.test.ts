@@ -82,7 +82,7 @@ test("defineTool 与 defineScene 强制守卫工具安全边界与唯一名称",
           return { result: null };
         },
       }),
-    /只允许 read 或 propose/,
+    /只允许 read、draft 或 propose/,
   );
 
   const dup = defineTool({

@@ -108,7 +108,7 @@ export const checkAvailabilityTool = defineTool({
 export const updateBookingDraftTool = defineTool({
   name: "updateBookingDraft",
   description: "用户提到款式/日期/时间/人数/备注时调用，记录到预约草稿，返回仍缺少的字段",
-  kind: "read",
+  kind: "draft",
   schema: z.object({
     styleId: z.string().optional().describe("款式 ID"),
     date: z.string().optional().describe("YYYY-MM-DD"),
