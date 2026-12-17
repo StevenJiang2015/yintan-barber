@@ -4,6 +4,8 @@ import type { CardRendererRegistry } from "@/components/cards/types";
 import type { SceneClientConfig } from "@/components/chat/types";
 import { haircutCardRenderers } from "./haircut/ui/CardView";
 import { haircutClientConfig } from "./haircut/ui/client";
+import { rentalCardRenderers } from "./rental/ui/CardView";
+import { rentalClientConfig } from "./rental/ui/client";
 
 // 前端卡片渲染器与场景客户端配置注册表：新增场景时在此各加一项，type 与 id 均不允许重名。
 function mergeRenderers(...maps: CardRendererRegistry[]): CardRendererRegistry {
@@ -30,10 +32,11 @@ function registerClients(...configs: SceneClientConfig<unknown>[]): Record<strin
   return out;
 }
 
-export const sceneCardRenderers: CardRendererRegistry = mergeRenderers(haircutCardRenderers);
+export const sceneCardRenderers: CardRendererRegistry = mergeRenderers(haircutCardRenderers, rentalCardRenderers);
 
 export const sceneClients: Record<string, SceneClientConfig<unknown>> = registerClients(
   toClientEntry(haircutClientConfig),
+  toClientEntry(rentalClientConfig),
 );
 
 export function getSceneClient(sceneId: string): SceneClientConfig<unknown> {

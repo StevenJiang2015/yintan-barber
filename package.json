@@ -13,12 +13,15 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:rental": "tsx prisma/seed-rental.ts",
+    "kb:sync": "tsx scripts/kb-sync.ts",
     "cron:local": "node scripts/cron-local.mjs",
     "merchant:link": "tsx scripts/merchant-link.ts",
     "test:scene": "tsx --test scripts/scene.test.ts",
     "test:agent": "tsx --test scripts/agent-loop.test.ts",
     "test:ui": "tsx --test scripts/booking-card.test.tsx",
     "test:phase0": "tsx --test scripts/phase0.test.ts",
+    "test:rental": "tsx --test scripts/rental.test.ts",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

@@ -22,6 +22,7 @@ model User {
   bookings        Booking[]
   conversations   Conversation[]
   providerMembers ProviderMember[]
+  propertyOrders  PropertyOrder[]
 }
 
 // ═══════════════════════ 【场景：理发预约】src/scenes/haircut ═══════════════════════
@@ -267,8 +268,13 @@ model Provider {
   status       String           @default("ACTIVE") // ACTIVE | SUSPENDED
   config       Json             @default("{}")
   createdAt    DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime         @updatedAt @db.Timestamptz(3)
-  members      ProviderMember[]
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+  members        ProviderMember[]
+  viewingStaff   ViewingStaff[]
+  properties     Property[]
+  propertyMedia  PropertyMedia[]
+  rentalBlocks   RentalBlock[]
+  propertyOrders PropertyOrder[]
 
   @@index([sceneId, cityId, status])
 }
@@ -383,4 +389,259 @@ model AuditLog {
 
   @@index([providerId, createdAt])
   @@index([action, createdAt])
+}
+
+// ═══════════════════════ 【场景：房产看房与按天租房】src/scenes/rental ═══════════════════════
+
+enum PropertyMediaType {
+  IMAGE
+  VIDEO
+}
+
+enum MediaModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PropertyOrderKind {
+  VIEWING
+  STAY
+}
+
+enum PropertyOrderIntent {
+  SALE
+  RENT
+}
+
+enum ViewingMode {
+  IN_PERSON
+  VIDEO
+}
+
+enum PropertyOrderStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+/// 同城共享标准城市主表（由平台管理员维护）
+model City {
+  id          String      @id
+  name        String
+  active      Boolean     @default(true)
+  districts   District[]
+  communities Community[]
+  properties  Property[]
+}
+
+/// 同城共享片区主表
+model District {
+  id          String      @id
+  cityId      String
+  city        City        @relation(fields: [cityId], references: [id])
+  name        String
+  summary     String      @default("")
+  tags        String[]    @default([])
+  sort        Int         @default(0)
+  communities Community[]
+  properties  Property[]
+
+  @@index([cityId, sort])
+}
+
+/// 同城共享标准小区主表；sharedMedia 预留平台管理员统一维护的小区实拍/航拍素材
+model Community {
+  id                String     @id
+  cityId            String
+  city              City       @relation(fields: [cityId], references: [id])
+  districtId        String
+  district          District   @relation(fields: [districtId], references: [id])
+  name              String
+  aliases           String[]   @default([])
+  lat               Float
+  lng               Float
+  hasCentralHeating Boolean    @default(false)
+  beachDistanceM    Int        @default(500)
+  buildYear         Int?
+  elevatorNote      String     @default("")
+  coverPosterKey    String?
+  sharedMedia       Json       @default("[]")
+  tags              String[]   @default([])
+  properties        Property[]
+
+  @@index([cityId, districtId])
+}
+
+/// 商户带看人/置业顾问（默认 1 人，按 tstzrange 做看房防撞）
+model ViewingStaff {
+  id         String          @id @default(cuid())
+  providerId String
+  provider   Provider        @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  memberId   String?
+  name       String
+  /// 按星期（0=周日）索引的带看时间：[["09:00","18:00"], ...]
+  openHours  Json
+  active     Boolean         @default(true)
+  orders     PropertyOrder[]
+
+  @@index([providerId, active])
+}
+
+/// 商户隔离房源/房型档案（支持纯售、纯租或租售双挂；价格与空档绝不进入 descriptionEmbedding）
+model Property {
+  id                      String          @id @default(cuid())
+  providerId              String
+  provider                Provider        @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  cityId                  String
+  city                    City            @relation(fields: [cityId], references: [id])
+  districtId              String
+  district                District        @relation(fields: [districtId], references: [id])
+  communityId             String
+  community               Community       @relation(fields: [communityId], references: [id])
+  title                   String
+  subtitle                String          @default("")
+  layout                  String
+  bedrooms                Int             @default(2)
+  areaSqm                 Float
+  floorInfo               String          @default("")
+  hasElevator             Boolean         @default(true)
+  orientation             String          @default("朝南")
+  seaView                 Boolean         @default(false)
+  maxGuests               Int             @default(4)
+  amenities               String[]        @default([])
+  highlights              String[]        @default([])
+  description             String
+  coverPosterKey          String
+  hasVideo                Boolean         @default(false)
+  primaryVideoDurationSec Int?
+  descriptionEmbedding    Float[]         @default([])
+  saleEnabled             Boolean         @default(false)
+  saleConfig              Json?
+  rentEnabled             Boolean         @default(false)
+  rentConfig              Json?
+  active                  Boolean         @default(true)
+  sort                    Int             @default(0)
+  createdAt               DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime        @updatedAt @db.Timestamptz(3)
+  media                   PropertyMedia[]
+  units                   RentalUnit[]
+  orders                  PropertyOrder[]
+
+  @@index([cityId, active, saleEnabled, rentEnabled])
+  @@index([providerId, active])
+  @@index([communityId])
+  @@index([hasVideo])
+}
+
+/// 房源多图与实拍视频统一资产表（商户隔离；视频强制配首帧封面 posterKey，caption/aiSummary 融入房源文本向量）
+model PropertyMedia {
+  id               String                @id @default(cuid())
+  providerId       String
+  provider         Provider              @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  propertyId       String
+  property         Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  type             PropertyMediaType
+  roomTag          String                @default("living")
+  storageKey       String
+  posterKey        String?
+  hlsUrl           String?
+  durationSec      Int?
+  width            Int?
+  height           Int?
+  caption          String?
+  aiSummary        String?
+  moderationStatus MediaModerationStatus @default(APPROVED)
+  sort             Int                   @default(0)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([propertyId, moderationStatus, sort])
+  @@index([providerId])
+}
+
+/// 物理套间（一房一源默认 1:1，同房型多套旅居公寓直接增行；提交订房/锁档时 FOR UPDATE 行锁防竞态）
+model RentalUnit {
+  id         String          @id @default(cuid())
+  propertyId String
+  property   Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unitLabel  String
+  active     Boolean         @default(true)
+  blocks     RentalBlock[]
+  orders     PropertyOrder[]
+
+  @@index([propertyId, active])
+}
+
+/// 商户手动录制的线下已租/自住锁档，区间左闭右开 [startDate, endDate)
+model RentalBlock {
+  id         String     @id @default(cuid())
+  providerId String
+  provider   Provider   @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  unitId     String
+  unit       RentalUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  startDate  DateTime   @db.Date
+  endDate    DateTime   @db.Date
+  reason     String     @default("线下占档")
+  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([unitId, startDate, endDate])
+  @@index([providerId])
+}
+
+/// 统一看房/按天租房意向单（数据库层附带 property_viewing_no_overlap 与 property_stay_no_overlap 双 GIST 排他约束）
+model PropertyOrder {
+  id               String               @id @default(cuid())
+  orderNo          String               @unique
+  kind             PropertyOrderKind
+  intent           PropertyOrderIntent
+  status           PropertyOrderStatus  @default(PENDING)
+  userId           String
+  user             User                 @relation(fields: [userId], references: [id])
+  providerId       String
+  provider         Provider             @relation(fields: [providerId], references: [id])
+  propertyId       String
+  property         Property             @relation(fields: [propertyId], references: [id])
+  extraPropertyIds String[]             @default([])
+  staffId          String?
+  staff            ViewingStaff?        @relation(fields: [staffId], references: [id])
+  viewingMode      ViewingMode?
+  startAt          DateTime?            @db.Timestamptz(3)
+  endAt            DateTime?            @db.Timestamptz(3)
+  unitId           String?
+  unit             RentalUnit?          @relation(fields: [unitId], references: [id])
+  checkIn          DateTime?            @db.Date
+  checkOut         DateTime?            @db.Date
+  guests           Int                  @default(1)
+  estPriceCents    Int?
+  priceBreakdown   Json?
+  remark           String?
+  rejectReason     String?
+  idempotencyKey   String               @unique
+  /// 记录发起时的作用域键（私域或聚合态），状态变更事件精准回写原会话
+  scopeKey         String               @default("default")
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+  events           PropertyOrderEvent[]
+
+  @@index([providerId, status, createdAt])
+  @@index([userId, status])
+  @@index([unitId, checkIn, checkOut])
+  @@index([staffId, startAt])
+}
+
+model PropertyOrderEvent {
+  id         String               @id @default(cuid())
+  orderId    String
+  order      PropertyOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus PropertyOrderStatus?
+  toStatus   PropertyOrderStatus
+  actor      String // user | merchant | system
+  note       String?
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId])
 }

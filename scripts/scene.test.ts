@@ -191,13 +191,20 @@ test("通用 Scene 运行时与 Workflow 状态机可独立承载全新业务场
   assert.deepEqual(effectsLog, ["assign:ASSIGNED"]);
 });
 
+import { RENTAL_JOBS } from "../src/scenes/rental/domain/handlers";
+
 test("场景注册表：按 id 取场景、未知场景报 400、任务处理器带场景前缀且与场景任务名一致", () => {
-  assert.deepEqual(sceneIds(), ["haircut"]);
+  assert.deepEqual(sceneIds(), ["haircut", "rental"]);
   assert.equal(resolveSceneId(undefined), "haircut");
   assert.equal(withScene("haircut", (scene) => scene.name), "理发预约");
+  assert.equal(withScene("rental", (scene) => scene.name), "银滩找房与旅居");
   assert.throws(() => resolveSceneId("cleaning"), (err) => err instanceof HttpError && err.status === 400);
 
-  assert.deepEqual(Object.keys(jobHandlers).sort(), HAIRCUT_JOBS.map((n) => `haircut.${n}`).sort());
+  const expectedJobs = [
+    ...HAIRCUT_JOBS.map((n) => `haircut.${n}`),
+    ...RENTAL_JOBS.map((n) => `rental.${n}`),
+  ].sort();
+  assert.deepEqual(Object.keys(jobHandlers).sort(), expectedJobs);
 
   const noop = async () => {};
   const merged = buildJobHandlers([

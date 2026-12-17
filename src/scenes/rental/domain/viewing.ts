@@ -1,0 +1,182 @@
+import { db } from "@/core/db";
+import { addDays, dayLabel, shDate, todaySh, weekdayOf } from "@/core/time";
+import type { RentalViewingMode, ViewingDaySchedule } from "../cards";
+import { parseIsoDateUtc } from "./config";
+
+/** 看房时长规则（实地 45 分钟 / 微信视频 30 分钟，30 分钟步长） */
+export const VIEWING_DURATION_MIN: Record<RentalViewingMode, number> = {
+  IN_PERSON: 45,
+  VIDEO: 30,
+};
+
+const SLOT_STEP_MIN = 30;
+const LEAD_MIN = 30;
+const DEFAULT_HOURS: [string, string] = ["09:00", "18:00"];
+
+function parseOpenWindow(openHours: unknown, weekday: number): [string, string] | null {
+  if (!Array.isArray(openHours)) return DEFAULT_HOURS;
+  const entry = openHours[weekday];
+  if (entry === null) return null;
+  if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string") {
+    return [entry[0], entry[1]];
+  }
+  return DEFAULT_HOURS;
+}
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+function fmtMinutes(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** 检测某套房在目标日期是否有已确认/在住的租客（用于提示建议改约微信视频带看） */
+export async function hasActiveTenantOnDate(propertyId: string, isoDate: string): Promise<boolean> {
+  const dayStart = parseIsoDateUtc(isoDate);
+  const nextDay = parseIsoDateUtc(addDays(isoDate, 1));
+  const hit = await db.propertyOrder.findFirst({
+    where: {
+      kind: "STAY",
+      propertyId,
+      status: { in: ["CONFIRMED", "CHECKED_IN"] },
+      checkIn: { lt: nextDay },
+      checkOut: { gt: dayStart },
+    },
+    select: { id: true },
+  });
+  return Boolean(hit);
+}
+
+/** 获取商户默认活跃带看顾问（若无则自动兜底创建一个默认带看人） */
+export async function getDefaultViewingStaff(providerId: string) {
+  const existing = await db.viewingStaff.findFirst({
+    where: { providerId, active: true },
+    orderBy: { id: "asc" },
+  });
+  if (existing) return existing;
+  return db.viewingStaff.create({
+    data: {
+      providerId,
+      name: "专属置业顾问",
+      openHours: Array.from({ length: 7 }, () => DEFAULT_HOURS),
+      active: true,
+    },
+  });
+}
+
+/**
+ * 查询某套房未来 7 天（含今天）的可约看房时段：
+ * - 基于商户带看人 ViewingStaff 的已有 PENDING/CONFIRMED 看房单计算冲突；
+ * - 检测该房源未来 7 天每日是否有在住租客，若有则在卡片显式提示并默认推荐 30 分钟微信视频带看。
+ */
+export async function getViewingSchedule(params: {
+  propertyId: string;
+  providerId: string;
+  mode?: RentalViewingMode;
+  days?: number;
+  now?: Date;
+}): Promise<{
+  staffId: string;
+  staffName: string;
+  defaultMode: RentalViewingMode;
+  occupiedNotice?: string;
+  schedule: ViewingDaySchedule[];
+}> {
+  const now = params.now ?? new Date();
+  const daysCount = Math.min(14, Math.max(1, params.days ?? 7));
+  const today = todaySh(now);
+  const staff = await getDefaultViewingStaff(params.providerId);
+
+  const rangeStart = shDate(today, "00:00");
+  const rangeEnd = shDate(addDays(today, daysCount), "00:00");
+
+  const [busyViewings, activeStays] = await Promise.all([
+    db.propertyOrder.findMany({
+      where: {
+        kind: "VIEWING",
+        staffId: staff.id,
+        status: { in: ["PENDING", "CONFIRMED"] },
+        startAt: { lt: rangeEnd },
+        endAt: { gt: rangeStart },
+      },
+      select: { startAt: true, endAt: true },
+    }),
+    db.propertyOrder.findMany({
+      where: {
+        kind: "STAY",
+        propertyId: params.propertyId,
+        status: { in: ["CONFIRMED", "CHECKED_IN"] },
+        checkIn: { lt: parseIsoDateUtc(addDays(today, daysCount)) },
+        checkOut: { gt: parseIsoDateUtc(today) },
+      },
+      select: { checkIn: true, checkOut: true },
+    }),
+  ]);
+
+  const stayDateSpans = activeStays
+    .filter((s) => s.checkIn && s.checkOut)
+    .map((s) => ({
+      start: s.checkIn!.toISOString().slice(0, 10),
+      end: s.checkOut!.toISOString().slice(0, 10),
+    }));
+
+  const mode: RentalViewingMode = params.mode ?? "IN_PERSON";
+  const durationMin = VIEWING_DURATION_MIN[mode];
+  const earliestMs = now.getTime() + LEAD_MIN * 60_000;
+
+  let anyOccupied = false;
+  const schedule: ViewingDaySchedule[] = [];
+
+  for (let i = 0; i < daysCount; i++) {
+    const date = addDays(today, i);
+    const nextDate = addDays(date, 1);
+    const occupiedByTenant = stayDateSpans.some((s) => date < s.end && s.start < nextDate);
+    if (occupiedByTenant) anyOccupied = true;
+
+    const win = parseOpenWindow(staff.openHours, weekdayOf(date));
+    const slots: { time: string; available: boolean }[] = [];
+
+    if (win) {
+      const startM = toMinutes(win[0]);
+      const endM = toMinutes(win[1]);
+      for (let m = startM; m + durationMin <= endM; m += SLOT_STEP_MIN) {
+        const hhmm = fmtMinutes(m);
+        const slotStart = shDate(date, hhmm);
+        const slotEnd = new Date(slotStart.getTime() + durationMin * 60_000);
+        const inFuture = slotStart.getTime() >= earliestMs;
+        const overlaps = busyViewings.some(
+          (b) => b.startAt && b.endAt && b.startAt.getTime() < slotEnd.getTime() && slotStart.getTime() < b.endAt.getTime(),
+        );
+        slots.push({ time: hhmm, available: inFuture && !overlaps });
+      }
+    }
+
+    const freeCount = slots.filter((s) => s.available).length;
+    const status = freeCount === 0 ? "已满" : freeCount <= 3 ? "紧张" : "可约";
+    schedule.push({
+      date,
+      label: dayLabel(date, now),
+      shortDate: date.slice(5).replace("-", "/"),
+      occupiedByTenant,
+      status,
+      slots,
+    });
+  }
+
+  const defaultMode: RentalViewingMode = params.mode ?? (anyOccupied ? "VIDEO" : "IN_PERSON");
+  const occupiedNotice = anyOccupied
+    ? "该房源近几日有在住租客，建议优先预约 30 分钟微信视频带看，或选择无住客日期实地看房。"
+    : undefined;
+
+  return {
+    staffId: staff.id,
+    staffName: staff.name,
+    defaultMode,
+    occupiedNotice,
+    schedule,
+  };
+}

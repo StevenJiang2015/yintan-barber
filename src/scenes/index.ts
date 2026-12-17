@@ -2,6 +2,7 @@ import { fail } from "@/core/http";
 import { buildJobHandlers, processDueJobs, type JobHandlerMap } from "@/core/jobs";
 import type { Scene } from "@/core/scene";
 import { haircutScene } from "./haircut";
+import { rentalScene } from "./rental";
 
 // 服务端场景注册表：新增场景只需在 entries 中加一行。
 // 核心层（src/core）不得引用本目录；路由（src/app）通过这里按 id 取场景、执行任务。
@@ -19,7 +20,7 @@ function entry<Ctx extends { slots: S }, S extends Record<string, unknown>, A, C
   return { id: scene.id, name: scene.name, jobHandlers: scene.jobHandlers, visit: <R>(fn: SceneVisitor<R>) => fn(scene) };
 }
 
-const entries: readonly SceneEntry[] = [entry(haircutScene)];
+const entries: readonly SceneEntry[] = [entry(haircutScene), entry(rentalScene)];
 
 const byId = new Map<string, SceneEntry>();
 for (const e of entries) {

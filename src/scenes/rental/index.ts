@@ -1,0 +1,166 @@
+import type { User } from "@/generated/prisma/client";
+import { db } from "@/core/db";
+import { defineScene, type SceneScope } from "@/core/scene";
+import type { ModelTier } from "@/core/llm";
+import {
+  formatRentalCardNote,
+  RENTAL_QUICK_LABELS,
+  RENTAL_SCENE_ID,
+  rentalActionSchema,
+  type RentalAction,
+  type RentalBootstrapData,
+  type RentalMessageCard,
+  type RentalSlots,
+} from "./cards";
+import { DEFAULT_CITY_ID, discoverProperties } from "./domain/discovery";
+import { rentalJobHandlers } from "./domain/handlers";
+import { orderFullInclude, toRentalOrderView } from "./domain/order";
+import { runRentalAction, runRentalFallback, tryRentalFastPath } from "./fallback";
+import {
+  buildRentalPromptParts,
+  buildRentalSystemPrompt,
+  RENTAL_EMPTY_REPLY,
+  RENTAL_FALLBACK_SUGGESTIONS,
+  type RentalCtx,
+} from "./prompt";
+import { rentalTools } from "./tools";
+
+/** V0 入口作用域归一化：私域态按 provider:<id> 隔离，聚合态按 city:<cityId> 隔离 */
+export function resolveRentalScope(raw?: Record<string, string | undefined>): SceneScope {
+  const cityId = (raw?.city || DEFAULT_CITY_ID).trim().toLowerCase().slice(0, 32) || DEFAULT_CITY_ID;
+  const providerId = raw?.p?.trim().slice(0, 64) || undefined;
+  const mode = raw?.mode === "buy" || raw?.mode === "rent" ? raw.mode : undefined;
+  const scopeKey = providerId ? `provider:${providerId}` : `city:${cityId}`;
+  return { scopeKey, cityId, providerId, mode };
+}
+
+export async function buildRentalBootstrapData(user: User, scope: SceneScope): Promise<RentalBootstrapData> {
+  const cityId = scope.cityId || DEFAULT_CITY_ID;
+  const [cityRow, providerRow, totalProperties, activeOrderRow, featuredRes] = await Promise.all([
+    db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } }),
+    scope.providerId
+      ? db.provider.findFirst({
+          where: { id: scope.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
+          select: { id: true, name: true, phone: true, config: true },
+        })
+      : Promise.resolve(null),
+    db.property.count({
+      where: {
+        cityId,
+        active: true,
+        provider: { status: "ACTIVE" },
+        ...(scope.providerId ? { providerId: scope.providerId } : {}),
+      },
+    }),
+    db.propertyOrder.findFirst({
+      where: {
+        userId: user.id,
+        status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
+        ...(scope.providerId ? { providerId: scope.providerId } : {}),
+      },
+      include: orderFullInclude,
+      orderBy: { createdAt: "desc" },
+    }),
+    discoverProperties({
+      cityId,
+      scopeProviderId: scope.providerId,
+      intent: scope.mode === "buy" ? "SALE" : "RENT",
+      stayDays: scope.mode === "buy" ? undefined : 7,
+      limit: 3,
+    }),
+  ]);
+
+  const intro = (providerRow?.config as { intro?: string } | null)?.intro;
+  return {
+    city: cityRow ?? { id: cityId, name: "乳山银滩" },
+    scopeProvider: providerRow
+      ? { id: providerRow.id, name: providerRow.name, phone: providerRow.phone ?? undefined, intro }
+      : null,
+    mode: scope.mode === "buy" || scope.mode === "rent" ? scope.mode : undefined,
+    featured: featuredRes.items,
+    totalProperties,
+    activeOrder: activeOrderRow ? toRentalOrderView(activeOrderRow) : null,
+  };
+}
+
+/** 双档模型路由：简短补槽走 fast（qwen-turbo），多维选房/对比/咨询走 main（qwen-plus） */
+function selectRentalModelTier(_ctx: RentalCtx, text: string): ModelTier {
+  const t = text.trim();
+  if (t.length <= 12 && !/对比|推荐|哪|怎么选|区别|供暖|小区|买菜|医院|避坑/.test(t)) {
+    return "fast";
+  }
+  return "main";
+}
+
+export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, RentalMessageCard>({
+  id: RENTAL_SCENE_ID,
+  name: "银滩找房与旅居",
+  actionSchema: rentalActionSchema,
+  tools: rentalTools,
+  fallbackSuggestions: RENTAL_FALLBACK_SUGGESTIONS,
+  emptyReplyText: RENTAL_EMPTY_REPLY,
+  jobHandlers: rentalJobHandlers,
+  resolveScope: resolveRentalScope,
+  bootstrap: buildRentalBootstrapData,
+  selectModelTier: selectRentalModelTier,
+
+  async loadContext(user, slots, scope) {
+    const resolved = scope ?? resolveRentalScope();
+    const cityId = resolved.cityId || DEFAULT_CITY_ID;
+    const [city, provider] = await Promise.all([
+      db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } }),
+      resolved.providerId
+        ? db.provider.findFirst({
+            where: { id: resolved.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
+            select: { id: true, name: true, phone: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    return {
+      user,
+      scope: resolved,
+      cityId: city?.id ?? cityId,
+      cityName: city?.name ?? "乳山银滩",
+      provider,
+      slots,
+    };
+  },
+
+  systemPrompt: buildRentalSystemPrompt,
+  buildPromptParts: buildRentalPromptParts,
+  formatCardForLLM: formatRentalCardNote,
+  tryFastPath: tryRentalFastPath,
+  runAction: runRentalAction,
+  runFallback: runRentalFallback,
+
+  async userMessageForAction(action) {
+    switch (action.type) {
+      case "quick":
+        return { content: RENTAL_QUICK_LABELS[action.name] };
+      case "refine_discover":
+        if (action.intent === "SALE") return { content: "切换看买卖房源" };
+        if (action.stayDays) return { content: `按住 ${action.stayDays} 天重算对比` };
+        if (action.hasVideo) return { content: "只看有实拍视频的房源" };
+        if (action.seaView) return { content: "只要看海房源" };
+        return { content: "按新条件重新对比" };
+      case "view_property":
+        return { content: "查看这套房源的图文与实拍视频" };
+      case "compare_properties":
+        return { content: `对比选中的 ${action.propertyIds.length} 套房源` };
+      case "open_viewing_picker":
+        return { content: action.preferredMode === "VIDEO" ? "预约微信视频实时带看" : "预约看这套房" };
+      case "pick_viewing_slot":
+        return {
+          content: `预约 ${action.date.slice(5).replace("-", "/")} ${action.time} · ${
+            action.viewingMode === "VIDEO" ? "微信视频带看" : "实地看房"
+          }`,
+        };
+      case "open_stay_calendar":
+        return { content: action.days ? `查空房并按 ${action.days} 天算价` : "查看空房日历与算价" };
+      case "pick_stay_dates":
+        return { content: `选择入住 ${action.checkIn} 至 ${action.checkOut}` };
+      case "show_order":
+        return { content: "查看我的意向单" };
+    }
+  },
+});

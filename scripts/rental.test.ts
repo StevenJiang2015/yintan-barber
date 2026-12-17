@@ -1,0 +1,338 @@
+import "dotenv/config";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+process.env.DATABASE_URL ||= "postgresql://postgres:postgres@localhost:54329/yintan";
+process.env.SESSION_SECRET ||= "test-session-secret-0123456789abcdef";
+process.env.TOKEN_SECRET ||= "test-token-secret-0123456789abcdef01";
+process.env.CRON_SECRET ||= "test-cron-secret";
+
+import { runSceneAction, runSceneTextWithMeta } from "../src/core/agent/runner";
+import { createFactLedger, recordFacts, verifyTurnFacts } from "../src/core/agent/verify";
+import { db } from "../src/core/db";
+import { HttpError } from "../src/core/http";
+import { assertProviderAccess } from "../src/core/provider";
+import { addDays, todaySh } from "../src/core/time";
+import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
+import { createRentalBlock } from "../src/scenes/rental/domain/availability";
+import { parseRentConfig } from "../src/scenes/rental/domain/config";
+import { discoverProperties } from "../src/scenes/rental/domain/discovery";
+import { createPropertyOrder, proposeStayOrder, proposeViewingOrder } from "../src/scenes/rental/domain/order";
+import { calculateStayQuote, factsFromQuote } from "../src/scenes/rental/domain/pricing";
+import { getViewingSchedule } from "../src/scenes/rental/domain/viewing";
+import { transitionPropertyOrder } from "../src/scenes/rental/workflow";
+
+test("pricing.ts + V5a：跨季/节假日按天阶梯算价与输出事实账本零矛盾校验", () => {
+  const cfg = parseRentConfig({
+    minStayDays: 2,
+    depositCents: 100000,
+    utilityNote: "7天内包水电",
+    baseDailyCents: 15000,
+    seasonalDailyRates: [
+      { name: "暑期旺季", months: [7, 8], dailyCents: 26000 },
+      { name: "冬季淡季", months: [11, 12, 1, 2, 3, 4], dailyCents: 10000 },
+    ],
+    specialDateRates: [{ name: "国庆假期", start: "2026-10-01", end: "2026-10-08", dailyCents: 30000 }],
+    durationDiscounts: [
+      { minDays: 7, rate: 0.9, label: "周租 7 天起 9 折" },
+      { minDays: 30, rate: 0.72, label: "月租 30 天起 7.2 折" },
+      { minDays: 90, rate: 0.62, label: "季租 90 天起 6.2 折" },
+    ],
+  })!;
+
+  // 1. 跨常规 + 国庆节假日 10 天（9月29-30日2晚×150 + 10月1-8日8晚×300 = 2700元 × 0.9 = 2430元）
+  const holidayQuote = calculateStayQuote(cfg, "2026-09-29", "2026-10-09");
+  assert.equal(holidayQuote.days, 10);
+  assert.equal(holidayQuote.subtotalCents, 2 * 15000 + 8 * 30000);
+  assert.equal(holidayQuote.discountRate, 0.9);
+  assert.equal(holidayQuote.estPriceCents, 243000);
+  assert.equal(holidayQuote.savedCents, 27000);
+
+  // 2. 冬季 60 天月租档（60×100 = 6000元 × 0.72 = 4320元）
+  const winterQuote = calculateStayQuote(cfg, "2026-12-01", "2027-01-30");
+  assert.equal(winterQuote.days, 60);
+  assert.equal(winterQuote.discountRate, 0.72);
+  assert.equal(winterQuote.estPriceCents, 432000);
+
+  // 3. 起住天数与上限校验
+  assert.throws(() => calculateStayQuote(cfg, "2026-12-01", "2026-12-02"), /最少连住 2 晚/);
+  assert.throws(() => calculateStayQuote(cfg, "2026-12-01", "2027-07-01"), /最长支持 180 天/);
+
+  // 4. V5a 输出事实账本核验联动
+  const ledger = createFactLedger();
+  recordFacts(ledger, factsFromQuote(winterQuote));
+  assert.equal(verifyTurnFacts("冬季连住 60 晚享 7.2 折，总价 ¥4,320，日均 ¥72。", ledger).ok, true);
+  assert.equal(verifyTurnFacts("冬季 60 晚特惠只要 ¥3,500，打 5 折！", ledger).ok, false);
+});
+
+test("discoverProperties：共享 RAG 联动、视频筛选与 caption 重排、零结果柔性松绑与 V0 私域隔离", async () => {
+  const prevMode = process.env.LLM_MODE;
+  process.env.LLM_MODE = "mock";
+  try {
+    // 1. 复合模糊查询：冬季带父母供暖买菜 + 60 天算价
+    const winter = await discoverProperties({
+      cityId: "yintan",
+      intent: "RENT",
+      geoQuery: "冬季集中供暖 早市买菜 医院 老人过冬",
+      listingQuery: "电梯两居 供暖 父母",
+      bedrooms: 2,
+      hasElevator: true,
+      hasCentralHeating: true,
+      stayDays: 60,
+    });
+    assert.ok(winter.items.length >= 2);
+    assert.ok(winter.ragHits.length >= 1, "应命中共享银滩供暖/西区知识切片");
+    assert.ok(winter.sourcesCard, "应生成通用 knowledge_sources 引用卡");
+    assert.equal(winter.items[0].communityId, "comm-haijing-huayuan", "海景花园供暖两居应排首位");
+    assert.equal(winter.items[0].rentQuote?.days, 60);
+    assert.equal(winter.items[0].rentQuote?.discountRate, 0.72);
+
+    // 2. hasVideo=true 硬过滤 + 视频 caption 语义重排（洗烘一体机仅在悦海公馆视频 caption 出现）
+    const videoOnly = await discoverProperties({
+      cityId: "yintan",
+      intent: "RENT",
+      listingQuery: "洗烘一体机 千兆宽带 酒店级",
+      hasVideo: true,
+      stayDays: 7,
+    });
+    assert.ok(videoOnly.items.length >= 1);
+    assert.ok(videoOnly.items.every((p) => p.hasVideo), "hasVideo=true 必须严格过滤掉无视频房源");
+    assert.equal(videoOnly.items[0].id, "prop-yh-2b-apt", "视频 caption 语义重排应把悦海公馆置顶");
+
+    // 3. 零结果自动柔性松绑（故意给极严苛预算，触发自动放宽并带 relaxedReason）
+    const relaxed = await discoverProperties({
+      cityId: "yintan",
+      intent: "SALE",
+      bedrooms: 2,
+      maxBudgetWan: 5,
+    });
+    assert.ok(relaxed.items.length >= 1, "零结果应自动柔性松绑返回备选");
+    assert.ok(relaxed.relaxedReason, "柔性松绑必须显式告知 relaxedReason");
+
+    // 4. V0 单商户私域隔离：阳光海居私域下绝不泄露银滩海岸房源
+    const privateOnly = await discoverProperties({
+      cityId: "yintan",
+      scopeProviderId: "provider-yintan-sunny",
+      intent: "RENT",
+      listingQuery: "两居 供暖 海景",
+      stayDays: 30,
+    });
+    assert.ok(privateOnly.items.length >= 1);
+    assert.ok(
+      privateOnly.items.every((p) => p.providerId === "provider-yintan-sunny"),
+      "私域态绝不能返回竞品商户房源",
+    );
+
+    // 5. 场景对话入口（mock 降级 + 0-Token action 闭环）
+    const u = await db.user.create({ data: { nickname: "rental-chat-test" } });
+    try {
+      const scope = resolveRentalScope({ city: "yintan", mode: "rent" });
+      const ctx = await rentalScene.loadContext(u, {}, scope);
+      const turn = await runSceneTextWithMeta(
+        rentalScene,
+        ctx,
+        "conv-rental-test",
+        "冬天带父母住俩月，要供暖好买菜方便、电梯两居，对比几套",
+        () => {},
+      );
+      assert.ok(turn.turn.cards.some((c) => c.type === "property_comparison"));
+      assert.ok(turn.turn.cards.some((c) => c.type === "knowledge_sources"));
+
+      const actTurn = await runSceneAction(rentalScene, ctx, { type: "quick", name: "compare_buy" }, () => {});
+      assert.ok(actTurn.cards.some((c) => c.type === "property_comparison" && c.intent === "SALE"));
+    } finally {
+      await db.user.delete({ where: { id: u.id } });
+    }
+  } finally {
+    process.env.LLM_MODE = prevMode;
+  }
+});
+
+test("PostgreSQL 并发防撞与交易闭环：看房双并发409、租房双并发409、同日无缝衔接、多套间分配、RentalBlock锁档、在租客提示与跨商户403", async () => {
+  const [u1, u2, u3, outsider] = await Promise.all([
+    db.user.create({ data: { nickname: "rental-u1", phone: "13900000001" } }),
+    db.user.create({ data: { nickname: "rental-u2", phone: "13900000002" } }),
+    db.user.create({ data: { nickname: "rental-u3", phone: "13900000003" } }),
+    db.user.create({ data: { nickname: "rental-outsider", phone: "13900000004" } }),
+  ]);
+  const createdUserIds = [u1.id, u2.id, u3.id, outsider.id];
+  const createdOrderIds: string[] = [];
+  const createdBlockIds: string[] = [];
+  const baseDay = addDays(todaySh(), 40);
+
+  try {
+    // 1. 看房并发防撞：同一顾问同一时段，两人同时提交 → 1 成功 + 1 个 409 slot_taken
+    const viewDate = addDays(todaySh(), 3);
+    const [p1, p2] = await Promise.all([
+      proposeViewingOrder({
+        userId: u1.id,
+        scopeKey: "city:yintan",
+        propertyId: "prop-hj-2b-warm",
+        intent: "SALE",
+        viewingMode: "IN_PERSON",
+        date: viewDate,
+        time: "10:00",
+      }),
+      proposeViewingOrder({
+        userId: u2.id,
+        scopeKey: "city:yintan",
+        propertyId: "prop-yg-2b-seaview", // 同一家商户同一顾问
+        intent: "SALE",
+        viewingMode: "IN_PERSON",
+        date: viewDate,
+        time: "10:00",
+      }),
+    ]);
+
+    const viewResults = await Promise.allSettled([
+      createPropertyOrder({ user: u1, token: p1.card.token, idempotencyKey: `idem-v1-${Date.now()}` }),
+      createPropertyOrder({ user: u2, token: p2.card.token, idempotencyKey: `idem-v2-${Date.now()}` }),
+    ]);
+    const viewOk = viewResults.filter((r) => r.status === "fulfilled");
+    const viewFail = viewResults.filter((r) => r.status === "rejected");
+    assert.equal(viewOk.length, 1, "同一带看人同一时段只能成功 1 笔");
+    assert.equal(viewFail.length, 1, "并发撞单必须被 GIST 约束拦截");
+    const viewErr = (viewFail[0] as PromiseRejectedResult).reason;
+    assert.ok(viewErr instanceof HttpError && viewErr.status === 409);
+    createdOrderIds.push((viewOk[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createPropertyOrder>>>).value.order.id);
+
+    // 2. 单套间租房并发防重租 + 同日退房/入住无缝衔接
+    const ci1 = baseDay;
+    const co1 = addDays(baseDay, 3);
+    const co2 = addDays(baseDay, 6);
+    const [s1, s2] = await Promise.all([
+      proposeStayOrder({ userId: u1.id, scopeKey: "city:yintan", propertyId: "prop-hj-2b-warm", checkIn: ci1, checkOut: co1 }),
+      proposeStayOrder({ userId: u2.id, scopeKey: "city:yintan", propertyId: "prop-hj-2b-warm", checkIn: ci1, checkOut: co1 }),
+    ]);
+    const stayResults = await Promise.allSettled([
+      createPropertyOrder({ user: u1, token: s1.card.token, idempotencyKey: `idem-s1-${Date.now()}` }),
+      createPropertyOrder({ user: u2, token: s2.card.token, idempotencyKey: `idem-s2-${Date.now()}` }),
+    ]);
+    const stayOk = stayResults.filter((r) => r.status === "fulfilled");
+    const stayFail = stayResults.filter((r) => r.status === "rejected");
+    assert.equal(stayOk.length, 1);
+    assert.equal(stayFail.length, 1);
+    assert.ok((stayFail[0] as PromiseRejectedResult).reason instanceof HttpError);
+    assert.equal(((stayFail[0] as PromiseRejectedResult).reason as HttpError).status, 409);
+    const firstStayOrderId = (stayOk[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createPropertyOrder>>>).value.order.id;
+    createdOrderIds.push(firstStayOrderId);
+
+    // 同日退房 co1 与同日入住 co1 → 左闭右开 [) 必须无缝成功
+    const backToBack = await proposeStayOrder({
+      userId: u3.id,
+      scopeKey: "city:yintan",
+      propertyId: "prop-hj-2b-warm",
+      checkIn: co1,
+      checkOut: co2,
+    });
+    const b2bOrder = await createPropertyOrder({
+      user: u3,
+      token: backToBack.card.token,
+      idempotencyKey: `idem-b2b-${Date.now()}`,
+    });
+    createdOrderIds.push(b2bOrder.order.id);
+    assert.equal(b2bOrder.order.status, "PENDING");
+
+    // 3. 同房型多套间（悦海公馆 2 套）：2 人并发成功且分不同套间，第 3 人 409
+    const [m1, m2, m3] = await Promise.all([
+      proposeStayOrder({ userId: u1.id, scopeKey: "city:yintan", propertyId: "prop-yh-2b-apt", checkIn: ci1, checkOut: co1 }),
+      proposeStayOrder({ userId: u2.id, scopeKey: "city:yintan", propertyId: "prop-yh-2b-apt", checkIn: ci1, checkOut: co1 }),
+      proposeStayOrder({ userId: u3.id, scopeKey: "city:yintan", propertyId: "prop-yh-2b-apt", checkIn: ci1, checkOut: co1 }),
+    ]);
+    const multiResults = await Promise.allSettled([
+      createPropertyOrder({ user: u1, token: m1.card.token, idempotencyKey: `idem-m1-${Date.now()}` }),
+      createPropertyOrder({ user: u2, token: m2.card.token, idempotencyKey: `idem-m2-${Date.now()}` }),
+      createPropertyOrder({ user: u3, token: m3.card.token, idempotencyKey: `idem-m3-${Date.now()}` }),
+    ]);
+    const multiOk = multiResults.filter((r) => r.status === "fulfilled");
+    const multiFail = multiResults.filter((r) => r.status === "rejected");
+    assert.equal(multiOk.length, 2, "2 套物理套间应允许 2 人并发订成功");
+    assert.equal(multiFail.length, 1, "第 3 人应被拦截 409");
+    for (const okItem of multiOk) {
+      createdOrderIds.push(
+        (okItem as PromiseFulfilledResult<Awaited<ReturnType<typeof createPropertyOrder>>>).value.order.id,
+      );
+    }
+
+    // 4. RentalBlock 线下锁档生效：锁住后无法提案预订
+    const blkStart = addDays(baseDay, 15);
+    const blkEnd = addDays(baseDay, 20);
+    const block = await createRentalBlock({
+      providerId: "provider-yintan-haian",
+      unitId: "unit-hj-2b-1",
+      startDate: blkStart,
+      endDate: blkEnd,
+      reason: "线下老客续租",
+    });
+    createdBlockIds.push(block.id);
+    await assert.rejects(
+      () =>
+        proposeStayOrder({
+          userId: u1.id,
+          scopeKey: "city:yintan",
+          propertyId: "prop-hj-2b-warm",
+          checkIn: addDays(baseDay, 16),
+          checkOut: addDays(baseDay, 19),
+        }),
+      /已无空房/,
+    );
+
+    // 5. 状态机完整流转 + 在租客看房提示 + 跨商户越权 403 & AuditLog
+    const nearIn = addDays(todaySh(), 1);
+    const nearOut = addDays(todaySh(), 4);
+    const nearProp = await proposeStayOrder({
+      userId: u1.id,
+      scopeKey: "city:yintan",
+      propertyId: "prop-hj-1b-sunny",
+      checkIn: nearIn,
+      checkOut: nearOut,
+    });
+    const nearOrder = await createPropertyOrder({
+      user: u1,
+      token: nearProp.card.token,
+      idempotencyKey: `idem-near-${Date.now()}`,
+    });
+    createdOrderIds.push(nearOrder.order.id);
+
+    const confirmed = await transitionPropertyOrder({ orderId: nearOrder.order.id, action: "confirm", actor: "merchant" });
+    assert.equal(confirmed.status, "CONFIRMED");
+
+    // 目标房近 3 天已有 CONFIRMED 在住租客 → 看房时段卡必须显式提示并默认推荐 VIDEO 模式
+    const sched = await getViewingSchedule({ propertyId: "prop-hj-1b-sunny", providerId: "provider-yintan-sunny" });
+    assert.equal(sched.defaultMode, "VIDEO");
+    assert.ok(sched.occupiedNotice?.includes("微信视频带看"));
+    assert.ok(sched.schedule.some((d) => d.occupiedByTenant));
+
+    const checkedIn = await transitionPropertyOrder({ orderId: nearOrder.order.id, action: "check_in", actor: "merchant" });
+    assert.equal(checkedIn.status, "CHECKED_IN");
+    const completed = await transitionPropertyOrder({ orderId: nearOrder.order.id, action: "complete", actor: "merchant" });
+    assert.equal(completed.status, "COMPLETED");
+
+    // 跨商户越权尝试必须抛 403 并记入 AuditLog
+    await assert.rejects(
+      () =>
+        assertProviderAccess({
+          providerId: "provider-yintan-sunny",
+          userId: outsider.id,
+          targetType: "PropertyOrder",
+          targetId: nearOrder.order.id,
+          action: "order.confirm",
+        }),
+      (err) => err instanceof HttpError && err.status === 403,
+    );
+    const audit = await db.auditLog.findFirst({
+      where: { targetId: nearOrder.order.id, actorId: outsider.id, action: "auth.cross_provider_denied", result: "deny" },
+    });
+    assert.ok(audit, "越权试探必须记录 AuditLog");
+  } finally {
+    await db.auditLog.deleteMany({ where: { actorId: { in: createdUserIds } } });
+    if (createdBlockIds.length) await db.rentalBlock.deleteMany({ where: { id: { in: createdBlockIds } } });
+    if (createdOrderIds.length) {
+      await db.job.deleteMany({ where: { type: { startsWith: "rental." } } });
+      await db.propertyOrder.deleteMany({ where: { id: { in: createdOrderIds } } });
+    }
+    await db.message.deleteMany({ where: { conversation: { userId: { in: createdUserIds } } } });
+    await db.conversation.deleteMany({ where: { userId: { in: createdUserIds } } });
+    await db.user.deleteMany({ where: { id: { in: createdUserIds } } });
+  }
+});

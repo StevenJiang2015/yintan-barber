@@ -1,0 +1,300 @@
+import { db } from "@/core/db";
+import type { TurnWriter } from "@/core/scene";
+import type { RentalAction, RentalIntent, RentalMessageCard as Card } from "./cards";
+import { orderFullInclude, toRentalOrderView } from "./domain/order";
+import type { RentalCtx } from "./prompt";
+import {
+  checkStayCalendarAndQuoteTool,
+  checkViewingSlotsTool,
+  comparePropertiesTool,
+  discoverPropertiesTool,
+  getMyPropertyOrdersTool,
+  getPropertyDetailTool,
+  preparePropertyOrderTool,
+  searchGeoKnowledgeTool,
+} from "./tools";
+
+/** 确定性 0-Token 通道：处理卡片按钮、微调胶囊、时段/日历选择等全部结构化动作 */
+export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out: TurnWriter<Card>): Promise<void> {
+  if (action.type === "quick") {
+    if (action.name === "my_orders") {
+      const res = await getMyPropertyOrdersTool.execute(ctx, {});
+      out.apply(res);
+      out.say(res.cards?.length ? "这是您最近的看房与租房意向单：" : "您目前还没有看房或租房意向单，想先对比几套好房吗？");
+      return;
+    }
+    const intent: RentalIntent =
+      action.name === "compare_buy" ? "SALE" : action.name === "compare_rent" ? "RENT" : ctx.scope.mode === "buy" ? "SALE" : "RENT";
+    const res = await discoverPropertiesTool.execute(
+      ctx,
+      {
+        intent,
+        ...(action.name === "compare_winter"
+          ? { geoQuery: "冬季集中供暖 买菜早市 医院", listingQuery: "电梯 供暖 过冬", hasCentralHeating: true, stayDays: 30 }
+          : action.name === "compare_buy"
+            ? { geoQuery: "一线海景 供暖 商圈", listingQuery: "海景 电梯 精装" }
+            : action.name === "compare_rent"
+              ? { listingQuery: "拎包入住 电梯", stayDays: 7 }
+              : { listingQuery: "实拍视频", hasVideo: true, stayDays: intent === "RENT" ? 7 : undefined }),
+      },
+      { status: (m) => out.status?.(m) },
+    );
+    out.apply(res);
+    out.say(
+      action.name === "compare_winter"
+        ? "为您挑选了银滩冬季供暖口碑最好的几套房源，已按 30 天月租折后价算好，点击封面可看实拍视频："
+        : action.name === "compare_buy"
+          ? "为您横向对比了乳山银滩热销的在售房源，可直接点详情或预约实地/视频看房："
+          : action.name === "video_only"
+            ? "以下房源均附带真实走拍视频，点击封面角标即可播放："
+            : "为您精选了可按天/月灵活预订的旅居房源，点下方胶囊可一键切换天数或看海条件：",
+    );
+    return;
+  }
+
+  if (action.type === "refine_discover") {
+    const intent: RentalIntent = action.intent ?? ctx.slots.explore?.mode ?? "RENT";
+    const res = await discoverPropertiesTool.execute(
+      ctx,
+      {
+        intent,
+        listingQuery: ctx.slots.explore?.lastQuery,
+        stayDays: intent === "RENT" ? (action.stayDays ?? ctx.slots.explore?.stayDays ?? 7) : undefined,
+        hasVideo: action.hasVideo,
+        seaView: action.seaView,
+        hasCentralHeating: action.hasCentralHeating,
+        bedrooms: action.bedrooms,
+      },
+      { status: (m) => out.status?.(m) },
+    );
+    out.apply(res);
+    out.say(
+      intent === "SALE"
+        ? "已为您切换为在售买房对比方案："
+        : `已按新条件为您实时重算对比${action.stayDays ? `（${action.stayDays} 天阶梯价）` : ""}：`,
+    );
+    return;
+  }
+
+  if (action.type === "view_property") {
+    const res = await getPropertyDetailTool.execute(ctx, { propertyId: action.propertyId });
+    out.apply(res);
+    const info = res.result as { hasVideo?: boolean };
+    out.say(
+      info.hasVideo
+        ? "这是这套房的完整图文与实拍视频，点击封面可直接播放，满意随时约看房或查空房算价："
+        : "这是这套房的详细档案。该房暂无录播视频，您可直接点击下方预约 30 分钟微信视频实时带看：",
+    );
+    return;
+  }
+
+  if (action.type === "compare_properties") {
+    const res = await comparePropertiesTool.execute(ctx, {
+      propertyIds: action.propertyIds,
+      intent: action.intent,
+      stayDays: action.stayDays,
+    });
+    out.apply(res);
+    out.say("已为您整理所选房源的横向参数与实时价格对比：");
+    return;
+  }
+
+  if (action.type === "open_viewing_picker") {
+    const res = await checkViewingSlotsTool.execute(ctx, {
+      propertyId: action.propertyId,
+      intent: action.intent,
+      preferredMode: action.preferredMode,
+    });
+    out.apply(res);
+    out.say("请选择方便的看房方式与时段，选好后即可生成确认单：");
+    return;
+  }
+
+  if (action.type === "pick_viewing_slot") {
+    const res = await preparePropertyOrderTool.execute(ctx, {
+      kind: "VIEWING",
+      propertyId: action.propertyId,
+      intent: action.intent,
+      viewingMode: action.viewingMode,
+      date: action.date,
+      time: action.time,
+      guests: action.guests ?? 1,
+    });
+    out.apply(res);
+    out.say("已为您锁好时段草稿，请核对下方信息并点击【确认提交】完成预约：");
+    return;
+  }
+
+  if (action.type === "open_stay_calendar") {
+    const res = await checkStayCalendarAndQuoteTool.execute(ctx, {
+      propertyId: action.propertyId,
+      checkIn: action.checkIn,
+      checkOut: action.checkOut,
+      days: action.days,
+      guests: action.guests,
+    });
+    out.apply(res);
+    out.say("已为您查询实时空房并算好阶梯折扣价，可调整入住天数后直接生成意向单：");
+    return;
+  }
+
+  if (action.type === "pick_stay_dates") {
+    const res = await preparePropertyOrderTool.execute(ctx, {
+      kind: "STAY",
+      propertyId: action.propertyId,
+      intent: "RENT",
+      checkIn: action.checkIn,
+      checkOut: action.checkOut,
+      guests: action.guests ?? 2,
+    });
+    out.apply(res);
+    out.say("已为您核算精确租期总价并校验空档，请核对下方确认卡后提交意向单：");
+    return;
+  }
+
+  if (action.type === "show_order") {
+    const row = await db.propertyOrder.findFirst({
+      where: {
+        id: action.orderId,
+        userId: ctx.user.id,
+        ...(ctx.scope.providerId ? { providerId: ctx.scope.providerId } : {}),
+      },
+      include: orderFullInclude,
+    });
+    if (!row) {
+      out.say("未找到对应的意向单。");
+      return;
+    }
+    out.apply({ result: "ok", cards: [{ type: "rental_order_status", order: toRentalOrderView(row) }] });
+    out.say("这是该意向单的最新状态：");
+  }
+}
+
+/** 0-Token 高置信度快捷短语直出（命中则完全不调用大模型） */
+export async function tryRentalFastPath(ctx: RentalCtx, text: string, out: TurnWriter<Card>): Promise<boolean> {
+  const t = text.trim();
+  if (t === "我的看房/租房单" || t === "我的预约" || t === "查看我的预约") {
+    await runRentalAction(ctx, { type: "quick", name: "my_orders" }, out);
+    return true;
+  }
+  if (t === "对比过冬供暖好房") {
+    await runRentalAction(ctx, { type: "quick", name: "compare_winter" }, out);
+    return true;
+  }
+  if (t === "对比热销海景房") {
+    await runRentalAction(ctx, { type: "quick", name: "compare_buy" }, out);
+    return true;
+  }
+  if (t === "按天/月租房推荐") {
+    await runRentalAction(ctx, { type: "quick", name: "compare_rent" }, out);
+    return true;
+  }
+  if (t === "只看有实拍视频") {
+    await runRentalAction(ctx, { type: "quick", name: "video_only" }, out);
+    return true;
+  }
+  return false;
+}
+
+/** 从中文口语中提取常见天数（如 60天 / 俩月 / 一个月 / 一周） */
+function extractStayDays(text: string): number | undefined {
+  const mDays = /(\d{1,3})\s*[天晚日]/.exec(text);
+  if (mDays) return Math.min(180, Math.max(2, Number(mDays[1])));
+  if (/三个月|一季|季租/.test(text)) return 90;
+  if (/俩月|两个月|2个月/.test(text)) return 60;
+  if (/一个月|1个月|月租|整月/.test(text)) return 30;
+  if (/两周|半个月/.test(text)) return 14;
+  if (/一周|一星期|周租/.test(text)) return 7;
+  return undefined;
+}
+
+function extractBedrooms(text: string): number | undefined {
+  if (/三居|三室|3居|3室/.test(text)) return 3;
+  if (/两居|二居|两室|2居|2室/.test(text)) return 2;
+  if (/一居|一室|1居|1室/.test(text)) return 1;
+  return undefined;
+}
+
+/** 增强规则降级引擎（mock 模式 / 配额熔断 / LLM 超时兜底）：依然完整跑通 RAG、找房对比、看房与算价 */
+export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnWriter<Card>): Promise<void> {
+  const t = text.trim();
+
+  // 1. 查看我的意向单
+  if (/我的(订单|预约|看房|租房|意向)/.test(t)) {
+    await runRentalAction(ctx, { type: "quick", name: "my_orders" }, out);
+    return;
+  }
+
+  // 2. 针对当前房源快速转看房或算价
+  const activeId = ctx.slots.orderDraft?.propertyId ?? ctx.slots.explore?.activePropertyIds?.[0];
+  if (activeId && /看房|带看|视频看/.test(t) && !/对比|推荐|哪/.test(t)) {
+    await runRentalAction(
+      ctx,
+      {
+        type: "open_viewing_picker",
+        propertyId: activeId,
+        preferredMode: /视频/.test(t) ? "VIDEO" : undefined,
+      },
+      out,
+    );
+    return;
+  }
+  if (activeId && /算价|多少钱|空房|日历|按天租/.test(t) && !/对比|推荐|几套/.test(t)) {
+    await runRentalAction(
+      ctx,
+      { type: "open_stay_calendar", propertyId: activeId, days: extractStayDays(t) ?? 7 },
+      out,
+    );
+    return;
+  }
+
+  // 3. 纯片区/配套咨询（未提及找房/对比/买/租具体户型）
+  const asksInfoOnly = /供暖|早市|买菜|医院|气候|交通|怎么样|攻略|避坑/.test(t) && !/房源|对比|推荐|几套|居|租|买|多少钱/.test(t);
+  if (asksInfoOnly) {
+    const res = await searchGeoKnowledgeTool.execute(ctx, { query: t }, { status: (m) => out.status?.(m) });
+    out.apply(res);
+    const data = res.result as { grounded: boolean; hits?: { title: string; excerpt: string }[] };
+    if (data.grounded && data.hits?.length) {
+      out.say(`为您查到相关资料：${data.hits[0].excerpt}`);
+      out.suggest(["对比过冬供暖好房", "按天/月租房推荐"]);
+    } else {
+      out.say("目前知识库暂无这项核实资料，建议换个乳山银滩片区或小区问题试试，也可以直接让我帮您对比房源。");
+      out.suggest(["对比过冬供暖好房", "对比热销海景房"]);
+    }
+    return;
+  }
+
+  // 4. 默认走复合发现与横向对比引擎
+  const isBuy = /买房|二手房|总价|产权|出售|在售|购买/.test(t) && !/先租|短住|月租|按天/.test(t);
+  const intent: RentalIntent = isBuy ? "SALE" : /租|住|过冬|度假|短住|月租|周租/.test(t) ? "RENT" : ctx.scope.mode === "buy" ? "SALE" : "RENT";
+  const stayDays = intent === "RENT" ? (extractStayDays(t) ?? (/过冬/.test(t) ? 60 : 7)) : undefined;
+
+  const res = await discoverPropertiesTool.execute(
+    ctx,
+    {
+      intent,
+      geoQuery: /供暖|过冬|早市|买菜|医院|西区|中区|东区|海景|小区/.test(t) ? t : undefined,
+      listingQuery: t,
+      bedrooms: extractBedrooms(t),
+      hasElevator: /电梯|老人|父母/.test(t) ? true : undefined,
+      hasCentralHeating: /供暖|暖气|过冬/.test(t) ? true : undefined,
+      seaView: /海景|看海/.test(t) ? true : undefined,
+      hasVideo: /视频|实拍/.test(t) ? true : undefined,
+      stayDays,
+    },
+    { status: (m) => out.status?.(m) },
+  );
+  out.apply(res);
+
+  const count = (res.result as { properties?: unknown[] }).properties?.length ?? 0;
+  if (count > 0) {
+    out.say(
+      intent === "SALE"
+        ? `已根据您的需求筛出 ${count} 套在售房源横向对比，可点详情看实拍或直接约顾问看房：`
+        : `已结合银滩片区资料与实时空档，为您筛出 ${count} 套可住房源并算好${stayDays ? ` ${stayDays} 天` : ""}折扣价：`,
+    );
+  } else {
+    out.say("暂时没有找到完全匹配的房源，您可以放宽条件或点下方快捷入口看看热门推荐。");
+    out.suggest(["对比过冬供暖好房", "对比热销海景房", "按天/月租房推荐"]);
+  }
+}

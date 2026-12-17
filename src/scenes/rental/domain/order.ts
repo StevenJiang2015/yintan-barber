@@ -1,0 +1,415 @@
+import type { Prisma, User } from "@/generated/prisma/client";
+import { appendEventForUser } from "@/core/conversation";
+import { db } from "@/core/db";
+import { fail } from "@/core/http";
+import { enqueue } from "@/core/jobs";
+import { imagePresetUrl } from "@/core/media";
+import { bindVerifiedPhone } from "@/core/phone";
+import { fmtDateTime, fmtPrice, shDate, todaySh } from "@/core/time";
+import { ToolError, type ToolFacts } from "@/core/agent/tool";
+import {
+  RENTAL_SCENE_ID,
+  type RentalCard,
+  type RentalIntent,
+  type RentalMessageCard,
+  type RentalOrderStatus,
+  type RentalOrderView,
+  type RentalViewingMode,
+} from "../cards";
+import { findAvailableUnit } from "./availability";
+import { diffIsoDays, formatIsoDateUtc, parseIsoDateUtc, parseRentConfig } from "./config";
+import { calculateStayQuote, factsFromQuote } from "./pricing";
+import { signRentalProposal, verifyRentalProposal } from "./tokens";
+import { getDefaultViewingStaff, VIEWING_DURATION_MIN } from "./viewing";
+
+export const RENTAL_ORDER_STATUS_TEXT: Record<RentalOrderStatus, string> = {
+  PENDING: "待顾问确认",
+  CONFIRMED: "已确认",
+  CHECKED_IN: "已入住",
+  COMPLETED: "已完成",
+  REJECTED: "已婉拒",
+  EXPIRED: "已超时",
+  CANCELLED: "已取消",
+};
+
+export const orderFullInclude = {
+  property: {
+    select: {
+      id: true,
+      title: true,
+      coverPosterKey: true,
+      community: { select: { name: true } },
+    },
+  },
+  provider: { select: { id: true, name: true, phone: true } },
+  staff: { select: { id: true, name: true } },
+  unit: { select: { id: true, unitLabel: true } },
+} satisfies Prisma.PropertyOrderInclude;
+
+export type PropertyOrderFull = Prisma.PropertyOrderGetPayload<{ include: typeof orderFullInclude }>;
+
+export function toRentalOrderView(o: PropertyOrderFull): RentalOrderView {
+  let scheduleText = "";
+  if (o.kind === "VIEWING" && o.startAt) {
+    const modeLabel = o.viewingMode === "VIDEO" ? "微信视频带看" : "实地看房";
+    scheduleText = `${fmtDateTime(o.startAt)} · ${modeLabel}`;
+  } else if (o.kind === "STAY" && o.checkIn && o.checkOut) {
+    const ci = formatIsoDateUtc(o.checkIn);
+    const co = formatIsoDateUtc(o.checkOut);
+    const days = diffIsoDays(ci, co);
+    scheduleText = `${ci} 至 ${co}（共 ${days} 晚）`;
+  }
+
+  return {
+    id: o.id,
+    orderNo: o.orderNo,
+    kind: o.kind,
+    intent: o.intent,
+    status: o.status,
+    statusText: RENTAL_ORDER_STATUS_TEXT[o.status],
+    propertyId: o.property.id,
+    propertyTitle: o.property.title,
+    communityName: o.property.community.name,
+    coverUrl: imagePresetUrl(o.property.coverPosterKey, "thumb", o.property.title),
+    providerId: o.provider.id,
+    providerName: o.provider.name,
+    providerPhone: o.provider.phone ?? undefined,
+    viewingMode: o.viewingMode ?? undefined,
+    staffName: o.staff?.name,
+    scheduleText,
+    guests: o.guests,
+    estPriceText: o.estPriceCents ? fmtPrice(o.estPriceCents) : undefined,
+    remark: o.remark ?? undefined,
+    rejectReason: o.rejectReason ?? undefined,
+    canCancel: o.status === "PENDING" || o.status === "CONFIRMED",
+  };
+}
+
+function genOrderNo(kind: "VIEWING" | "STAY"): string {
+  const prefix = kind === "VIEWING" ? "RV" : "RS";
+  const d = todaySh().replace(/-/g, "").slice(2);
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix}${d}${rand}`;
+}
+
+/** 签发看房预约确认卡（15 分钟有效 HMAC 令牌，零写库） */
+export async function proposeViewingOrder(params: {
+  userId: string;
+  scopeKey: string;
+  scopeProviderId?: string;
+  propertyId: string;
+  intent: RentalIntent;
+  viewingMode: RentalViewingMode;
+  date: string;
+  time: string;
+  guests?: number;
+  remark?: string;
+}): Promise<{ card: Extract<RentalCard, { type: "rental_confirm" }>; facts: ToolFacts }> {
+  const prop = await db.property.findFirst({
+    where: {
+      id: params.propertyId,
+      active: true,
+      ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
+    },
+    include: {
+      provider: { select: { id: true, name: true } },
+      community: { select: { name: true } },
+    },
+  });
+  if (!prop) throw new ToolError("未找到该房源，请重新选择");
+  if (params.intent === "SALE" && !prop.saleEnabled) throw new ToolError("该房源暂未开放买卖看房");
+  if (params.intent === "RENT" && !prop.rentEnabled) throw new ToolError("该房源暂未开放租房看房");
+
+  const staff = await getDefaultViewingStaff(prop.providerId);
+  const startAt = shDate(params.date, params.time);
+  const durationMin = VIEWING_DURATION_MIN[params.viewingMode];
+  const endAt = new Date(startAt.getTime() + durationMin * 60_000);
+  if (startAt.getTime() < Date.now() + 15 * 60_000) {
+    throw new ToolError("看房时间需至少提前 15 分钟预约，请换一个稍后的时段");
+  }
+
+  // 预检带看人时段冲突
+  const conflict = await db.propertyOrder.findFirst({
+    where: {
+      kind: "VIEWING",
+      staffId: staff.id,
+      status: { in: ["PENDING", "CONFIRMED"] },
+      startAt: { lt: endAt },
+      endAt: { gt: startAt },
+    },
+    select: { id: true },
+  });
+  if (conflict) throw new ToolError("该时段顾问已被约满，请换一个可约时段");
+
+  const guests = Math.min(10, Math.max(1, params.guests ?? 1));
+  const token = await signRentalProposal({
+    uid: params.userId,
+    scopeKey: params.scopeKey,
+    kind: "VIEWING",
+    intent: params.intent,
+    providerId: prop.providerId,
+    propertyId: prop.id,
+    staffId: staff.id,
+    viewingMode: params.viewingMode,
+    startAt: startAt.toISOString(),
+    endAt: endAt.toISOString(),
+    guests,
+    remark: params.remark,
+  });
+
+  const modeText = params.viewingMode === "VIDEO" ? "微信视频带看（约 30 分钟）" : "实地看房（约 45 分钟）";
+  return {
+    card: {
+      type: "rental_confirm",
+      token,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      kind: "VIEWING",
+      intent: params.intent,
+      summary: {
+        propertyTitle: prop.title,
+        communityName: prop.community.name,
+        providerName: prop.provider.name,
+        scheduleText: fmtDateTime(startAt),
+        modeText,
+        guests,
+        remark: params.remark,
+      },
+    },
+    facts: {},
+  };
+}
+
+/** 签发按天租房意向确认卡（确定性算价 + 预检真实空房 + 15 分钟有效 HMAC 令牌） */
+export async function proposeStayOrder(params: {
+  userId: string;
+  scopeKey: string;
+  scopeProviderId?: string;
+  propertyId: string;
+  checkIn: string;
+  checkOut: string;
+  guests?: number;
+  remark?: string;
+}): Promise<{ card: Extract<RentalCard, { type: "rental_confirm" }>; facts: ToolFacts }> {
+  const prop = await db.property.findFirst({
+    where: {
+      id: params.propertyId,
+      active: true,
+      rentEnabled: true,
+      ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
+    },
+    include: {
+      provider: { select: { id: true, name: true } },
+      community: { select: { name: true } },
+    },
+  });
+  if (!prop) throw new ToolError("未找到可租房源，请重新选择");
+  const rentCfg = parseRentConfig(prop.rentConfig);
+  if (!rentCfg) throw new ToolError("该房源暂未配置租房价格方案");
+
+  if (params.checkIn < todaySh()) throw new ToolError("入住日期不能早于今天");
+  const quote = calculateStayQuote(rentCfg, params.checkIn, params.checkOut);
+
+  const freeUnit = await findAvailableUnit(db, prop.id, params.checkIn, params.checkOut, false);
+  if (!freeUnit) throw new ToolError("该房源所选日期已无空房，请换个入住日期或查看其他房源");
+
+  const guests = Math.min(prop.maxGuests, Math.max(1, params.guests ?? 2));
+  const token = await signRentalProposal({
+    uid: params.userId,
+    scopeKey: params.scopeKey,
+    kind: "STAY",
+    intent: "RENT",
+    providerId: prop.providerId,
+    propertyId: prop.id,
+    checkIn: params.checkIn,
+    checkOut: params.checkOut,
+    estPriceCents: quote.estPriceCents,
+    guests,
+    remark: params.remark,
+  });
+
+  const detailParts = quote.segments.map((s) => `${s.label}${s.days}天×${fmtPrice(s.dailyCents)}`);
+  if (quote.discountLabel) detailParts.push(quote.discountLabel);
+
+  return {
+    card: {
+      type: "rental_confirm",
+      token,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      kind: "STAY",
+      intent: "RENT",
+      summary: {
+        propertyTitle: prop.title,
+        communityName: prop.community.name,
+        providerName: prop.provider.name,
+        scheduleText: `${params.checkIn} 至 ${params.checkOut}（共 ${quote.days} 晚）`,
+        guests,
+        priceText: `${fmtPrice(quote.estPriceCents)}（折合 ${fmtPrice(quote.avgDailyCents)}/晚，最终以商户确认为准）`,
+        priceDetail: detailParts.join(" · "),
+        depositText: fmtPrice(quote.depositCents),
+        utilityNote: quote.utilityNote,
+        remark: params.remark,
+      },
+    },
+    facts: factsFromQuote(quote),
+  };
+}
+
+/** 确定性下单提交（V6-V7：幂等 + HMAC 验签 + 短信绑手机 + FOR UPDATE 行锁 + 双 GIST 排他约束 409） */
+export async function createPropertyOrder(params: {
+  user: User;
+  token: string;
+  idempotencyKey: string;
+  phone?: string;
+  code?: string;
+}) {
+  // 1. 幂等快速返回
+  const existing = await db.propertyOrder.findUnique({
+    where: { idempotencyKey: params.idempotencyKey },
+    include: orderFullInclude,
+  });
+  if (existing) {
+    if (existing.userId !== params.user.id) throw fail(403, "forbidden", "无权访问该订单");
+    return { order: toRentalOrderView(existing), messages: [] };
+  }
+
+  // 2. 验签提案令牌（严禁信任前端传入的价格/时间）
+  const p = await verifyRentalProposal(params.token);
+  if (!p) throw fail(400, "token_expired", "确认卡已过期，请重新选择时段或日期");
+  if (p.uid !== params.user.id) throw fail(403, "forbidden", "该确认卡不属于当前用户");
+
+  // 3. 首次提交需提供手机号与短信验证码（在下方事务内原子校验绑定）
+  if (!params.user.phone && (!params.phone || !params.code)) {
+    throw fail(400, "phone_required", "首次提交需验证手机号");
+  }
+  const boundPhone = params.user.phone || params.phone!;
+
+  // 4. 校验房源归属与业务配置一致性
+  const prop = await db.property.findUnique({
+    where: { id: p.propertyId },
+    include: { provider: { select: { id: true, status: true } } },
+  });
+  if (!prop || !prop.active || prop.providerId !== p.providerId || prop.provider.status !== "ACTIVE") {
+    throw fail(400, "invalid_proposal", "房源状态已变更，请重新选择");
+  }
+
+  const now = new Date();
+
+  // 5. 事务内绑手机 + 行锁 + 写库 + 双 GIST 排他约束兜底 + 事务内事件与 Outbox 任务
+  try {
+    const { order, eventMsg } = await db.$transaction(async (tx) => {
+      if (!params.user.phone) {
+        await bindVerifiedPhone(tx, params.user.id, params.phone!, params.code!);
+      }
+
+      let unitId: string | null = null;
+      let staffId: string | null = null;
+      let startAt: Date | null = null;
+      let endAt: Date | null = null;
+      let checkIn: Date | null = null;
+      let checkOut: Date | null = null;
+      let estPriceCents: number | null = null;
+      let priceBreakdown: Prisma.InputJsonValue | undefined;
+
+      if (p.kind === "VIEWING") {
+        if (!p.staffId || !p.startAt || !p.endAt || !p.viewingMode) {
+          throw fail(400, "invalid_proposal", "看房提案缺少时段信息");
+        }
+        staffId = p.staffId;
+        startAt = new Date(p.startAt);
+        endAt = new Date(p.endAt);
+        if (startAt.getTime() < now.getTime()) {
+          throw fail(400, "slot_expired", "该看房时段已过，请重新选择");
+        }
+      } else {
+        if (!p.checkIn || !p.checkOut) throw fail(400, "invalid_proposal", "租房提案缺少起止日期");
+        const rentCfg = parseRentConfig(prop.rentConfig);
+        if (!rentCfg) throw fail(400, "invalid_proposal", "该房源暂未开放租房");
+        const quote = calculateStayQuote(rentCfg, p.checkIn, p.checkOut);
+        // 锁定目标房源全部活跃 RentalUnit，100% 串行化 STAY 与 RentalBlock
+        const freeUnit = await findAvailableUnit(tx, prop.id, p.checkIn, p.checkOut, true);
+        if (!freeUnit) throw fail(409, "stay_taken", "该日期刚刚已被订满，请换个日期或房源");
+
+        unitId = freeUnit.id;
+        checkIn = parseIsoDateUtc(p.checkIn);
+        checkOut = parseIsoDateUtc(p.checkOut);
+        estPriceCents = quote.estPriceCents;
+        priceBreakdown = quote as unknown as Prisma.InputJsonValue;
+      }
+
+      const created = await tx.propertyOrder.create({
+        data: {
+          orderNo: genOrderNo(p.kind),
+          kind: p.kind,
+          intent: p.intent,
+          status: "PENDING",
+          userId: params.user.id,
+          providerId: prop.providerId,
+          propertyId: prop.id,
+          staffId,
+          viewingMode: p.viewingMode ?? null,
+          startAt,
+          endAt,
+          unitId,
+          checkIn,
+          checkOut,
+          guests: p.guests,
+          estPriceCents,
+          priceBreakdown,
+          remark: p.remark ?? null,
+          idempotencyKey: params.idempotencyKey,
+          scopeKey: p.scopeKey,
+        },
+        include: orderFullInclude,
+      });
+
+      await tx.propertyOrderEvent.create({
+        data: {
+          orderId: created.id,
+          fromStatus: null,
+          toStatus: "PENDING",
+          actor: "user",
+          note: p.kind === "VIEWING" ? "用户提交看房预约" : "用户提交按天租房意向",
+        },
+      });
+
+      const view = toRentalOrderView(created);
+      const eventMsg = await appendEventForUser<RentalMessageCard>(
+        params.user.id,
+        RENTAL_SCENE_ID,
+        [{ type: "rental_order_status", order: view }],
+        tx,
+        p.scopeKey,
+      );
+
+      // 异步通知 + 超时自动释放（看房 2h / 租房 12h）
+      const timeoutMin = p.kind === "VIEWING" ? 120 : 720;
+      await enqueue(
+        tx,
+        `${RENTAL_SCENE_ID}.notify`,
+        { orderId: created.id, event: "order_submitted", phone: boundPhone },
+        now,
+      );
+      await enqueue(
+        tx,
+        `${RENTAL_SCENE_ID}.expire_order`,
+        { orderId: created.id },
+        new Date(now.getTime() + timeoutMin * 60_000),
+      );
+
+      return { order: view, eventMsg };
+    });
+
+    return { order, messages: [eventMsg] };
+  } catch (err) {
+    // PostgreSQL GIST 排他约束冲突错误码 23P01 → 明确返回 409
+    const code = (err as { code?: string; cause?: { code?: string } })?.code ?? (err as { cause?: { code?: string } })?.cause?.code;
+    const msg = err instanceof Error ? err.message : "";
+    if (code === "23P01" || msg.includes("property_viewing_no_overlap")) {
+      throw fail(409, "slot_taken", "该看房时段刚刚已被预约，请换一个时段");
+    }
+    if (msg.includes("property_stay_no_overlap")) {
+      throw fail(409, "stay_taken", "该租房日期刚刚已被预订，请换个日期或房源");
+    }
+    throw err;
+  }
+}
