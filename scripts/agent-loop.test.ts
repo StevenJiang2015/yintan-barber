@@ -7,17 +7,18 @@ process.env.DATABASE_URL ||= "postgresql://postgres:postgres@localhost:54329/yin
 process.env.SESSION_SECRET ||= "test-session-secret-0123456789abcdef";
 process.env.TOKEN_SECRET ||= "test-token-secret-0123456789abcdef01";
 process.env.CRON_SECRET ||= "test-cron-secret";
-import { runToolLoop, type StreamFactory, type Turn } from "../src/core/agent/runner";
+import { runToolLoop, TurnTimeoutError, type StreamFactory, type Turn } from "../src/core/agent/runner";
 import { defineTool, GENERIC_TOOL_ERROR, MAX_TOOL_RESULT_CHARS, ToolError, type ToolDef } from "../src/core/agent/tool";
+import { haircutTools } from "../src/scenes/haircut/tools";
 
 // 离线回归：用脚本化的“假模型”回放每一轮输出，验证工具循环的调度、纠错、收尾与脱敏行为，不依赖真实 LLM 与数据库。
 
 type Step = { text?: string; calls?: { name: string; args: unknown }[] };
 
 function scriptedModel(steps: Step[]) {
-  const requests: { toolChoice: "auto" | "none"; messages: OpenAI.ChatCompletionMessageParam[] }[] = [];
+  const requests: { toolChoice: "auto" | "none"; signal?: AbortSignal; messages: OpenAI.ChatCompletionMessageParam[] }[] = [];
   const createStream: StreamFactory = async (req) => {
-    requests.push({ toolChoice: req.toolChoice, messages: structuredClone(req.messages) });
+    requests.push({ toolChoice: req.toolChoice, signal: req.signal, messages: structuredClone(req.messages) });
     const step = steps[Math.min(requests.length - 1, steps.length - 1)];
     const chunks: OpenAI.ChatCompletionChunk[] = [];
     if (step.text) chunks.push({ choices: [{ delta: { content: step.text } }] } as OpenAI.ChatCompletionChunk);
@@ -85,9 +86,20 @@ const cardTool = defineTool({
     return { result: "ok", cards: [{ type: "demo" }] };
   },
 });
-const tools = [draftTool, boomTool, safeErrTool, bigTool, cardTool] as unknown as readonly ToolDef<Ctx, { type: string }>[];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const slowTool = defineTool({
+  name: "slow",
+  description: "耗时工具",
+  kind: "read",
+  schema: z.object({ ms: z.number() }),
+  async run(_ctx: Ctx, args) {
+    await sleep(args.ms);
+    return { result: "done" };
+  },
+});
+const tools = [draftTool, boomTool, safeErrTool, bigTool, cardTool, slowTool] as unknown as readonly ToolDef<Ctx, { type: string }>[];
 
-async function run(steps: Step[]) {
+async function run(steps: Step[], opts: { maxRounds?: number; totalTimeoutMs?: number } = {}) {
   const model = scriptedModel(steps);
   const turn: Turn<{ type: string }> = { content: "", cards: [], suggestions: [] };
   const out = {
@@ -99,7 +111,7 @@ async function run(steps: Step[]) {
   const logs: Record<string, unknown>[] = [];
   const messages: OpenAI.ChatCompletionMessageParam[] = [{ role: "system", content: "sys" }, { role: "user", content: "hi" }];
   const ctx: Ctx = { draft: {} };
-  const result = await runToolLoop({ sceneId: "test", ctx, tools, messages, out, createStream: model.createStream, log: (e) => logs.push(e) });
+  const result = await runToolLoop({ sceneId: "test", ctx, tools, messages, out, createStream: model.createStream, log: (e) => logs.push(e), ...opts });
   return { ...result, ...model, turn, messages, logs, ctx };
 }
 
@@ -193,4 +205,54 @@ test("追踪日志：每轮记录工具名、参数、耗时与结果状态", as
   assert.equal(typeof tool.ms, "number");
   assert.equal(tool.ok, false);
   assert.equal(typeof rounds[0].llmMs, "number");
+});
+
+test("总轮数：maxRounds 即模型请求次数上限，最后一轮强制收尾", async () => {
+  const r = await run([{ calls: [{ name: "card", args: {} }] }], { maxRounds: 2 });
+  assert.equal(r.requests.length, 2);
+  assert.deepEqual(r.requests.map((q) => q.toolChoice), ["auto", "none"]);
+  assert.equal(r.capped, true);
+});
+
+test("总时限：剩余时间不足时提前强制收尾，并给模型请求挂上中断信号", async () => {
+  const r = await run([{ calls: [{ name: "slow", args: { ms: 150 } }] }, { text: "先给你结论～" }], { totalTimeoutMs: 200 });
+  assert.deepEqual(r.requests.map((q) => q.toolChoice), ["auto", "none"]);
+  assert.equal(r.rounds[1].forcedFinal, true);
+  assert.equal(r.turn.content, "先给你结论～");
+  assert.ok(r.requests.every((q) => q.signal instanceof AbortSignal));
+  assert.ok(r.logs.some((l) => l.event === "deadline_wrap_up"));
+});
+
+test("总时限：工具耗尽全部时间后抛 TurnTimeoutError 交由外层降级", async () => {
+  await assert.rejects(
+    () => run([{ calls: [{ name: "slow", args: { ms: 150 } }] }, { text: "不会到这里" }], { totalTimeoutMs: 100 }),
+    (err) => err instanceof TurnTimeoutError,
+  );
+});
+
+test("总时限：模型流式输出卡住时被中断并抛 TurnTimeoutError", async () => {
+  const hang: StreamFactory = async (req) =>
+    (async function* () {
+      await new Promise((_, reject) => req.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      yield* [] as OpenAI.ChatCompletionChunk[];
+    })();
+  const out = { turn: { content: "", cards: [], suggestions: [] }, say() {}, apply() {}, suggest() {} };
+  // AbortSignal.timeout 的定时器不会阻止进程退出，测试里需要保活
+  const keepAlive = setTimeout(() => {}, 2000);
+  try {
+    await assert.rejects(
+      () => runToolLoop({ sceneId: "test", ctx: {}, tools: [], messages: [], out, createStream: hang, totalTimeoutMs: 60, log: () => {} }),
+      (err) => err instanceof TurnTimeoutError,
+    );
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});
+
+test("理发工具：会写草稿的 searchStyles / checkAvailability 为 draft，价格类工具登记价格事实", () => {
+  const kind = (n: string) => haircutTools.find((t) => t.name === n)!.kind;
+  assert.equal(kind("searchStyles"), "draft");
+  assert.equal(kind("checkAvailability"), "draft");
+  assert.equal(kind("getShopInfo"), "read");
+  assert.equal(kind("prepareBooking"), "propose");
 });

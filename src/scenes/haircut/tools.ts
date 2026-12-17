@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Service, Style, User } from "@/generated/prisma/client";
-import { createSuggestRepliesTool, defineTool, type ToolDef } from "@/core/agent/tool";
+import { createSuggestRepliesTool, defineTool, type ToolDef, type ToolFacts } from "@/core/agent/tool";
 import { db } from "@/core/db";
 import { imageUrl } from "@/core/images";
 import { dayLabel, fmtDay, fmtPrice } from "@/core/time";
@@ -36,7 +36,8 @@ export async function findStyles(shopId: string, opts: { gender?: string; keywor
   const kw = (opts.keywords ?? []).filter(Boolean);
   const score = (s: Style) => kw.reduce((n, k) => n + (s.title.includes(k) || s.tags.some((t) => t.includes(k) || k.includes(t)) ? 1 : 0), 0);
   const ranked = kw.length ? [...styles].sort((a, b) => score(b) - score(a)) : styles;
-  return { items: ranked.slice(0, opts.take ?? 3).map(toStyleItem), total: styles.length };
+  const shown = ranked.slice(0, opts.take ?? 3);
+  return { items: shown.map(toStyleItem), priceCents: shown.map((s) => s.service.priceCents), total: styles.length };
 }
 
 async function durationFor(ctx: HaircutCtx, people: number) {
@@ -53,17 +54,19 @@ function spread(times: string[], n = 4) {
 export const searchStylesTool = defineTool({
   name: "searchStyles",
   description: "按性别和关键词（如 短发、纹理、烫、清爽、显年轻）从店铺发型库检索，向用户展示 3 款发型卡片",
-  kind: "read",
+  // 会写入草稿 slots.gender，必须归为 draft（顺序执行），避免与并发的 read 工具竞争
+  kind: "draft",
   schema: z.object({
     gender: z.enum(["male", "female"]).optional().describe("为谁理发；不确定就不传"),
     keywords: z.array(z.string()).optional().describe("用户描述中的发型关键词"),
   }),
-  async run(ctx: HaircutCtx, args): Promise<{ result: unknown; cards: Card[] }> {
+  async run(ctx: HaircutCtx, args): Promise<{ result: unknown; cards: Card[]; facts: ToolFacts }> {
     if (args.gender) ctx.slots.gender = args.gender;
-    const { items, total } = await findStyles(ctx.shop.id, { gender: args.gender, keywords: args.keywords });
+    const { items, priceCents, total } = await findStyles(ctx.shop.id, { gender: args.gender, keywords: args.keywords });
     return {
       result: { shown: items.map((i) => ({ id: i.id, title: i.title, price: i.priceText, tags: i.tags })), total },
       cards: [{ type: "styles", items, gender: args.gender, total }],
+      facts: { amountsCents: priceCents },
     };
   },
 });
@@ -73,12 +76,13 @@ export const getShopInfoTool = defineTool({
   description: "查询门店地址、电话、营业时间、服务项目和价格，并展示门店卡片",
   kind: "read",
   schema: z.object({}),
-  async run(ctx: HaircutCtx): Promise<{ result: unknown; cards: Card[] }> {
+  async run(ctx: HaircutCtx): Promise<{ result: unknown; cards: Card[]; facts: ToolFacts }> {
     const services = await db.service.findMany({ where: { shopId: ctx.shop.id, active: true }, orderBy: { priceCents: "asc" } });
     const info = toShopInfo(ctx.shop);
     return {
       result: { ...info, services: services.map((s) => `${s.name} ${fmtPrice(s.priceCents)} 起，约 ${s.durationMin} 分钟`) },
       cards: [{ type: "shop", shop: info }],
+      facts: { amountsCents: services.map((s) => s.priceCents) },
     };
   },
 });
@@ -86,7 +90,8 @@ export const getShopInfoTool = defineTool({
 export const checkAvailabilityTool = defineTool({
   name: "checkAvailability",
   description: "查询某天可预约的时间，并自动给用户展示时间快捷选项",
-  kind: "read",
+  // 会写入草稿 slots.date，必须归为 draft（顺序执行）
+  kind: "draft",
   schema: z.object({
     date: z.string().describe("YYYY-MM-DD"),
     people: z.number().int().min(1).max(10).optional().describe("预约人数"),
@@ -137,10 +142,14 @@ export const prepareBookingTool = defineTool({
   description: "草稿中日期、时间、人数齐全后调用，生成预约确认卡让用户核对并点击确认。你无法直接完成预约。",
   kind: "propose",
   schema: z.object({}),
-  async run(ctx: HaircutCtx): Promise<{ result: unknown; cards?: Card[] }> {
+  async run(ctx: HaircutCtx): Promise<{ result: unknown; cards?: Card[]; facts?: ToolFacts }> {
     const r = await proposeBooking(ctx.user, ctx.slots, ctx.shop.id);
     if (!r.ok) return { result: { error: r.error } };
-    return { result: { ok: true, note: "已展示确认卡，请用户核对后点击【确认预约】" }, cards: [r.card] };
+    return {
+      result: { ok: true, note: "已展示确认卡，请用户核对后点击【确认预约】" },
+      cards: [r.card],
+      facts: { amountsCents: [r.unitPriceCents, r.priceCents] },
+    };
   },
 });
 

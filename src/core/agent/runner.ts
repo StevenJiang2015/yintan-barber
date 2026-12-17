@@ -26,11 +26,22 @@ import { createFactLedger, FACT_CHECK_NOTICE_TEXT, recordFacts, verifyTurnFacts,
 export type { Turn };
 export type Emit<TCard> = (e: StreamEvent<TCard>) => void;
 
-/** 允许调用工具的最大轮数；之后另有一轮禁用工具的强制收尾 */
-const MAX_TOOL_ROUNDS = 5;
-const DEFAULT_SCENE_MAX_ROUNDS = 4;
+/** 默认总轮数：模型请求次数上限，其中最后一轮固定为禁用工具的强制文字收尾（场景可通过 Scene.llm.maxRounds 覆盖） */
+export const DEFAULT_MAX_ROUNDS = 5;
+/** 默认单轮回复 token 上限（场景可通过 Scene.llm.maxOutputTokens 覆盖） */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 450;
+/** 整轮对话总时限：超时前会提前切入强制收尾，仍超时则中断并降级 */
+export const TURN_TIMEOUT_MS = 25_000;
+/** 距总时限不足该时长时不再调用工具，直接让模型文字收尾 */
+const WRAP_UP_RESERVE_MS = 8_000;
 const SINGLE_TOOL_TIMEOUT_MS = 8_000;
 const FAST_MODEL_UPGRADE_ERRORS = 2;
+
+export class TurnTimeoutError extends Error {
+  constructor() {
+    super("对话总时限超时");
+  }
+}
 
 export type ToolTrace = { name: string; args: string; ms: number; ok: boolean; error?: string };
 export type RoundTrace = { round: number; llmMs: number; chars: number; forcedFinal: boolean; tools: ToolTrace[] };
@@ -39,6 +50,8 @@ export type StreamFactory = (req: {
   messages: OpenAI.ChatCompletionMessageParam[];
   tools: OpenAI.ChatCompletionFunctionTool[];
   toolChoice: "auto" | "none";
+  /** 到达整轮总时限时触发中断 */
+  signal?: AbortSignal;
 }) => Promise<AsyncIterable<OpenAI.ChatCompletionChunk>>;
 
 export type RunMeta = {
@@ -66,8 +79,10 @@ export type RunLlmOptions = {
   messages?: OpenAI.ChatCompletionMessageParam[];
   client?: LlmChatClient;
   modelTier?: ModelTier;
-  /** 本次对话允许的最大总轮数（含强制收尾轮，默认 4） */
-  maxToolRounds?: number;
+  /** 本次对话允许的最大总轮数（含强制收尾轮），缺省取场景配置或 DEFAULT_MAX_ROUNDS */
+  maxRounds?: number;
+  /** 整轮对话总时限（毫秒），缺省 TURN_TIMEOUT_MS */
+  totalTimeoutMs?: number;
 };
 
 export type RunTextOptions = RunLlmOptions & {
@@ -199,7 +214,8 @@ export async function runSceneAction<Ctx, TSlots extends Record<string, unknown>
  * 单体 Agent v2 核心工具循环：
  * - draft 顺序 → read 并发（Promise.allSettled + 8s 超时）→ propose 顺序执行；
  * - 工具结果经 serializeToolResult 截断防 Token 失控，异常经 formatToolError 脱敏；
- * - 最多 maxToolRounds 轮可用工具，随后追加一轮 tool_choice:"none" 强制文字收尾并忽略越权工具调用；
+ * - 总共最多 maxRounds 次模型请求，最后一轮固定 tool_choice:"none" 强制文字收尾并忽略越权工具调用；
+ * - 整轮总时限 totalTimeoutMs：剩余时间不足时提前强制收尾，到点仍未完成则中断并抛 TurnTimeoutError 交由外层降级；
  * - 全程采集用量、首字延迟、事实账本与逐轮结构化日志。
  */
 export async function runToolLoop<Ctx, TCard>(o: {
@@ -210,7 +226,8 @@ export async function runToolLoop<Ctx, TCard>(o: {
   out: TurnWriter<TCard>;
   createStream: StreamFactory;
   log?: TraceLogger;
-  maxToolRounds?: number;
+  maxRounds?: number;
+  totalTimeoutMs?: number;
   ledger?: FactLedger;
   onRoundComplete?: (info: { round: number; hadZodError: boolean }) => void;
 }): Promise<{
@@ -222,26 +239,37 @@ export async function runToolLoop<Ctx, TCard>(o: {
 }> {
   const { sceneId, ctx, messages, out } = o;
   const log = o.log ?? defaultLogger;
-  const maxToolRounds = Math.max(0, o.maxToolRounds ?? MAX_TOOL_ROUNDS);
+  const maxRounds = Math.max(1, o.maxRounds ?? DEFAULT_MAX_ROUNDS);
+  const totalTimeoutMs = o.totalTimeoutMs ?? TURN_TIMEOUT_MS;
+  const wrapUpReserveMs = Math.min(WRAP_UP_RESERVE_MS, Math.floor(totalTimeoutMs / 3));
   const toolDefs = toOpenAITools(o.tools);
   const toolMap = new Map<string, ToolDef<Ctx, TCard>>(o.tools.map((t) => [t.name, t]));
   const rounds: RoundTrace[] = [];
   const toolCalls: ToolCallTrace[] = [];
   const usage = emptyUsage();
   const loopStartedAt = Date.now();
+  const deadlineAt = loopStartedAt + totalTimeoutMs;
   let ttftMs: number | null = null;
   let capped = false;
 
-  for (let round = 0; round <= maxToolRounds; round++) {
-    const forcedFinal = round === maxToolRounds;
+  for (let round = 0; round < maxRounds; round++) {
+    const timeLeft = deadlineAt - Date.now();
+    if (timeLeft <= 0) {
+      log({ scene: sceneId, event: "turn_timeout", round, totalTimeoutMs });
+      throw new TurnTimeoutError();
+    }
+    const wrapUpEarly = round < maxRounds - 1 && timeLeft <= wrapUpReserveMs;
+    if (wrapUpEarly) log({ scene: sceneId, event: "deadline_wrap_up", round, timeLeft });
+    const forcedFinal = round === maxRounds - 1 || wrapUpEarly;
     const trace: RoundTrace = { round, llmMs: 0, chars: 0, forcedFinal, tools: [] };
     rounds.push(trace);
 
     const calls: PendingCall[] = [];
     let content = "";
     const llmStart = Date.now();
+    const signal = AbortSignal.timeout(timeLeft);
     try {
-      const stream = await o.createStream({ messages, tools: toolDefs, toolChoice: forcedFinal ? "none" : "auto" });
+      const stream = await o.createStream({ messages, tools: toolDefs, toolChoice: forcedFinal ? "none" : "auto", signal });
       for await (const chunk of stream) {
         if (chunk.usage) {
           usage.promptTokens += chunk.usage.prompt_tokens ?? 0;
@@ -266,14 +294,15 @@ export async function runToolLoop<Ctx, TCard>(o: {
       }
     } catch (err) {
       trace.llmMs = Date.now() - llmStart;
+      const timedOut = signal.aborted;
       log({
         scene: sceneId,
-        event: "llm_error",
+        event: timedOut ? "turn_timeout" : "llm_error",
         round,
         ms: trace.llmMs,
         error: clip(err instanceof Error ? err.message : String(err), 300),
       });
-      throw err;
+      throw timedOut ? new TurnTimeoutError() : err;
     }
 
     trace.llmMs = Date.now() - llmStart;
@@ -377,7 +406,8 @@ export async function runSceneLLMWithMeta<Ctx, TSlots extends Record<string, unk
 ): Promise<RunTurnResult<TCard>> {
   const startedAt = Date.now();
   const client = opts.client ?? getLlmClient();
-  const totalMaxRounds = Math.max(1, opts.maxToolRounds ?? DEFAULT_SCENE_MAX_ROUNDS);
+  const maxRounds = Math.max(1, opts.maxRounds ?? scene.llm?.maxRounds ?? DEFAULT_MAX_ROUNDS);
+  const maxOutputTokens = scene.llm?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
 
   const messages: OpenAI.ChatCompletionMessageParam[] = opts.messages
     ? [...opts.messages]
@@ -398,20 +428,24 @@ export async function runSceneLLMWithMeta<Ctx, TSlots extends Record<string, unk
       tools: scene.tools,
       messages,
       out,
-      maxToolRounds: totalMaxRounds - 1,
+      maxRounds,
+      totalTimeoutMs: opts.totalTimeoutMs,
       ledger,
-      createStream: ({ messages: msgs, tools, toolChoice }) => {
+      createStream: ({ messages: msgs, tools, toolChoice, signal }) => {
         activeModel = resolveModel(tier);
-        return client.chat.completions.create({
-          model: activeModel,
-          messages: msgs,
-          tools: tools.length ? tools : undefined,
-          ...(tools.length ? { tool_choice: toolChoice } : {}),
-          temperature: 0.3,
-          max_tokens: 450,
-          stream: true,
-          stream_options: { include_usage: true },
-        });
+        return client.chat.completions.create(
+          {
+            model: activeModel,
+            messages: msgs,
+            tools: tools.length ? tools : undefined,
+            ...(tools.length ? { tool_choice: toolChoice } : {}),
+            temperature: 0.3,
+            max_tokens: maxOutputTokens,
+            stream: true,
+            stream_options: { include_usage: true },
+          },
+          { signal },
+        );
       },
       onRoundComplete: ({ hadZodError }) => {
         if (hadZodError) {

@@ -35,6 +35,14 @@ export type SceneScope = {
 
 export const DEFAULT_SCENE_SCOPE: SceneScope = { scopeKey: DEFAULT_SCOPE_KEY };
 
+/** 场景级大模型调用参数（均可选，缺省使用运行时默认值） */
+export type SceneLlmConfig = {
+  /** 总轮数（模型请求次数上限，含最后一轮禁用工具的强制收尾） */
+  maxRounds?: number;
+  /** 单次模型回复的 token 上限 */
+  maxOutputTokens?: number;
+};
+
 /** 缓存友好型 System Prompt 拆分：静态前缀置顶吃 Prompt Cache，动态尾缀放最后 */
 export type ScenePromptParts = {
   staticPrefix: string;
@@ -73,6 +81,8 @@ export interface Scene<
   readonly emptyReplyText: string;
   /** 场景的异步任务处理器（键为不带前缀的任务名，注册时自动加 "<id>." 前缀） */
   readonly jobHandlers?: JobHandlerMap;
+  /** 可选：场景级大模型调用参数（总轮数、回复 token 上限） */
+  readonly llm?: SceneLlmConfig;
 
   /** 可选：将前端传入的原始 URL 参数归一化为可信的 SceneScope（默认 scopeKey = "default"） */
   resolveScope?(raw?: Record<string, string | undefined>): SceneScope;

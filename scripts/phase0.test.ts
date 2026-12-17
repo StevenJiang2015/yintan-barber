@@ -269,7 +269,7 @@ test("core/agent/runner v2：draft 顺序 + read 并发、终轮 tool_choice=non
               },
             ]);
           }
-          // 第 2 轮（同时也是 maxToolRounds=2 的终轮），返回含错误价格的文本触发 V5a
+          // 第 2 轮（同时也是 maxRounds=2 的终轮），返回含错误价格的文本触发 V5a
           return mockStream([
             { choices: [{ delta: { content: "算好了，只需 ¥3,800！" } }] },
             {
@@ -287,7 +287,7 @@ test("core/agent/runner v2：draft 顺序 + read 并发、终轮 tool_choice=non
   const res = await runSceneLLMWithMeta(testScene, ctx, "conv-test", "查一下", (e) => events.push(e), {
     client: fakeClient,
     messages: [{ role: "user", content: "查一下" }],
-    maxToolRounds: 2,
+    maxRounds: 2,
   });
 
   assert.equal(order[0], "draft", "draft 工具必须先于 read 执行");
@@ -330,7 +330,7 @@ test("core/agent/runner v2：draft 顺序 + read 并发、终轮 tool_choice=non
     client: upgradeClient,
     messages: [{ role: "user", content: "试试" }],
     modelTier: "fast",
-    maxToolRounds: 4,
+    maxRounds: 4,
   });
   assert.equal(upgradeModels[0], "qwen-turbo");
   assert.equal(upgradeModels[1], "qwen-turbo");
