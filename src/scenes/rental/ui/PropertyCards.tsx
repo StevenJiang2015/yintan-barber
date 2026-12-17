@@ -1,9 +1,10 @@
 "use client";
 
-import { Building2, Calendar, Flame, MapPin, Play, Sparkles, Video, Waves } from "lucide-react";
+import { Building2, Calendar, ChevronRight, Flame, MapPin, Play, Sparkles, Video, Waves } from "lucide-react";
 import type { CardHandlers } from "@/components/cards/types";
 import { fmtPrice } from "@/core/time";
-import type { PropertySummary, RentalCard } from "../cards";
+import type { PropertySummary, RentalBootstrapData, RentalCard } from "../cards";
+import { buildRentalQuery } from "./compare-pick";
 import { openRentalMediaLightbox } from "./MediaLightbox";
 
 function formatDur(sec?: number) {
@@ -19,6 +20,13 @@ export function PropertyComparisonCard({
   card: Extract<RentalCard, { type: "property_comparison" }>;
   h: CardHandlers;
 }) {
+  const boot = h.bootstrap?.data as Partial<RentalBootstrapData> | undefined;
+  const listingsHref = `/rental/listings${buildRentalQuery({
+    city: boot?.city?.id,
+    p: boot?.scopeProvider?.id ?? null,
+    mode: boot?.mode ?? null,
+  })}`;
+
   const openVideo = (p: PropertySummary) => {
     const items = p.primaryVideo
       ? [p.primaryVideo]
@@ -41,7 +49,14 @@ export function PropertyComparisonCard({
           {card.intent === "SALE" ? "在售房源横向对比" : "可住房源实时对比"}
           {card.stayRange ? ` · ${card.stayRange.days}晚` : ""}
         </span>
-        <span className="text-[11px] font-medium text-gray-500">共 {card.items.length} 套</span>
+        <button
+          type="button"
+          onClick={() => h.navigate(listingsHref)}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-teal-700 hover:text-teal-800"
+        >
+          全部房源
+          <ChevronRight className="h-3 w-3" />
+        </button>
       </div>
 
       {card.relaxedReason && (

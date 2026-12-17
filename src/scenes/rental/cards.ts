@@ -140,6 +140,10 @@ export type RentalOrderView = {
   remark?: string;
   rejectReason?: string;
   canCancel: boolean;
+  /** 以下字段仅在商户视角下发（严禁直接下发明文客户手机号） */
+  customerPhoneMasked?: string;
+  hasCustomerPhone?: boolean;
+  unitLabel?: string;
 };
 
 export type RentalComparisonChip = {
@@ -252,6 +256,12 @@ export type RentalSlots = {
   };
 };
 
+export type ManagedProviderSummary = {
+  id: string;
+  name: string;
+  role: "OWNER" | "STAFF";
+};
+
 export type RentalBootstrapData = {
   city: { id: string; name: string };
   scopeProvider?: { id: string; name: string; phone?: string; intro?: string } | null;
@@ -259,9 +269,44 @@ export type RentalBootstrapData = {
   featured: PropertySummary[];
   totalProperties: number;
   activeOrder: RentalOrderView | null;
+  managedProviders?: ManagedProviderSummary[];
 };
 
-/** 房产场景确定性交互动作（全部走 0-Token runAction 快车道） */
+export type RentalDistrictOption = {
+  id: string;
+  name: string;
+};
+
+export type RentalListingsResponse = {
+  city: { id: string; name: string };
+  scopeProvider: { id: string; name: string } | null;
+  districts: RentalDistrictOption[];
+  items: PropertySummary[];
+  total: number;
+};
+
+export type RentalUnitOption = {
+  id: string;
+  unitLabel: string;
+  propertyId: string;
+  propertyTitle: string;
+  communityName: string;
+};
+
+export type RentalBlockView = {
+  id: string;
+  unitId: string;
+  unitLabel: string;
+  propertyId: string;
+  propertyTitle: string;
+  communityName: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  createdAt: string;
+};
+
+/** 房产场景确定性交互动作（全部走 0-Token runAction 快车道；compare_properties.summarize=true 可触发单次精简 LLM 总结） */
 export const rentalActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("quick"),
@@ -285,6 +330,7 @@ export const rentalActionSchema = z.discriminatedUnion("type", [
     propertyIds: z.array(z.string().min(1).max(64)).min(1).max(3),
     intent: z.enum(["SALE", "RENT"]).optional(),
     stayDays: z.number().int().min(2).max(180).optional(),
+    summarize: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("open_viewing_picker"),

@@ -1,7 +1,8 @@
 import type { User } from "@/generated/prisma/client";
 import { db } from "@/core/db";
-import { defineScene, type SceneScope } from "@/core/scene";
 import type { ModelTier } from "@/core/llm";
+import { listUserProviders } from "@/core/provider";
+import { defineScene, type SceneScope } from "@/core/scene";
 import {
   formatRentalCardNote,
   RENTAL_QUICK_LABELS,
@@ -36,7 +37,7 @@ export function resolveRentalScope(raw?: Record<string, string | undefined>): Sc
 
 export async function buildRentalBootstrapData(user: User, scope: SceneScope): Promise<RentalBootstrapData> {
   const cityId = scope.cityId || DEFAULT_CITY_ID;
-  const [cityRow, providerRow, totalProperties, activeOrderRow, featuredRes] = await Promise.all([
+  const [cityRow, providerRow, totalProperties, activeOrderRow, featuredRes, memberships] = await Promise.all([
     db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } }),
     scope.providerId
       ? db.provider.findFirst({
@@ -68,6 +69,7 @@ export async function buildRentalBootstrapData(user: User, scope: SceneScope): P
       stayDays: scope.mode === "buy" ? undefined : 7,
       limit: 3,
     }),
+    listUserProviders(user.id, RENTAL_SCENE_ID),
   ]);
 
   const intro = (providerRow?.config as { intro?: string } | null)?.intro;
@@ -80,6 +82,11 @@ export async function buildRentalBootstrapData(user: User, scope: SceneScope): P
     featured: featuredRes.items,
     totalProperties,
     activeOrder: activeOrderRow ? toRentalOrderView(activeOrderRow) : null,
+    managedProviders: memberships.map((m) => ({
+      id: m.provider.id,
+      name: m.provider.name,
+      role: m.role,
+    })),
   };
 }
 
@@ -146,7 +153,11 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
       case "view_property":
         return { content: "查看这套房源的图文与实拍视频" };
       case "compare_properties":
-        return { content: `对比选中的 ${action.propertyIds.length} 套房源` };
+        return {
+          content: action.summarize
+            ? `AI 帮我对比选中的 ${action.propertyIds.length} 套房源`
+            : `对比选中的 ${action.propertyIds.length} 套房源`,
+        };
       case "open_viewing_picker":
         return { content: action.preferredMode === "VIDEO" ? "预约微信视频实时带看" : "预约看这套房" };
       case "pick_viewing_slot":

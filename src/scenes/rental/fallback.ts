@@ -1,6 +1,7 @@
 import { db } from "@/core/db";
 import type { TurnWriter } from "@/core/scene";
 import type { RentalAction, RentalIntent, RentalMessageCard as Card } from "./cards";
+import { summarizeSelectedComparison } from "./domain/compare-summary";
 import { orderFullInclude, toRentalOrderView } from "./domain/order";
 import type { RentalCtx } from "./prompt";
 import {
@@ -89,6 +90,46 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
   }
 
   if (action.type === "compare_properties") {
+    if (action.summarize) {
+      const intent: RentalIntent =
+        action.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "buy" ? "SALE" : "RENT");
+      let pushedCards: Card[] = [];
+      const res = await summarizeSelectedComparison({
+        propertyIds: action.propertyIds,
+        cityId: ctx.cityId,
+        scopeProviderId: ctx.scope.providerId,
+        intent,
+        checkIn: ctx.slots.explore?.checkIn,
+        checkOut: ctx.slots.explore?.checkOut,
+        stayDays: action.stayDays ?? ctx.slots.explore?.stayDays,
+        preferences: ctx.slots.preferences,
+        userId: ctx.user.id,
+        onStatus: (m) => out.status?.(m),
+        onAggregated: ({ items, stayRange, sourcesCard }) => {
+          const cards: Card[] = [{ type: "property_comparison", intent, stayRange, items }];
+          if (sourcesCard) cards.push(sourcesCard);
+          pushedCards = cards;
+          out.apply({ result: "ok", cards });
+        },
+        onReset: () => {
+          out.reset?.();
+          if (pushedCards.length) {
+            out.apply({ result: "ok", cards: pushedCards });
+          }
+        },
+        onDelta: (chunk) => out.say(chunk),
+      });
+      if (res.items.length) {
+        ctx.slots.explore = {
+          ...ctx.slots.explore,
+          mode: intent,
+          activePropertyIds: res.items.map((i) => i.id),
+          activeCommunityIds: [...new Set(res.items.map((i) => i.communityId))],
+        };
+      }
+      out.turn.traceMeta = res.traceMeta;
+      return;
+    }
     const res = await comparePropertiesTool.execute(ctx, {
       propertyIds: action.propertyIds,
       intent: action.intent,

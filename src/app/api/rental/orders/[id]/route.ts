@@ -16,22 +16,33 @@ export const GET = handle(async (req: NextRequest, context: { params: Promise<{ 
   const order = await db.propertyOrder.findUnique({ where: { id }, include: orderFullInclude });
   if (!order) throw fail(404, "not_found", "意向单不存在");
 
+  const sig = await verifyRentalMerchantLink(req.nextUrl.searchParams.get("t"));
+  const sigOk = Boolean(sig && sig.oid === order.id && sig.providerId === order.providerId);
+  if (env().demo && sigOk) {
+    return NextResponse.json({ role: "merchant", order: toRentalOrderView(order, { forMerchant: true }) });
+  }
+
+  const member = await db.providerMember.findFirst({
+    where: { providerId: order.providerId, userId: user.id, active: true },
+    select: { id: true },
+  });
+  if (member) {
+    return NextResponse.json({ role: "merchant", order: toRentalOrderView(order, { forMerchant: true }) });
+  }
+
   if (order.userId === user.id) {
     return NextResponse.json({ role: "user", order: toRentalOrderView(order) });
   }
 
-  const sig = await verifyRentalMerchantLink(req.nextUrl.searchParams.get("t"));
-  const sigOk = Boolean(sig && sig.oid === order.id && sig.providerId === order.providerId);
-  if (!(env().demo && sigOk)) {
-    await assertProviderAccess({
-      providerId: order.providerId,
-      userId: user.id,
-      targetType: "PropertyOrder",
-      targetId: order.id,
-      action: "order.view",
-      ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
-    });
-  }
+  // 非本人且非该商户成员：走强鉴权并记录 auth.cross_provider_denied 审计日志
+  await assertProviderAccess({
+    providerId: order.providerId,
+    userId: user.id,
+    targetType: "PropertyOrder",
+    targetId: order.id,
+    action: "order.view",
+    ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
+  });
 
-  return NextResponse.json({ role: "merchant", order: toRentalOrderView(order) });
+  return NextResponse.json({ role: "merchant", order: toRentalOrderView(order, { forMerchant: true }) });
 });

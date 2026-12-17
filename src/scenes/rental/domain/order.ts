@@ -4,7 +4,7 @@ import { db } from "@/core/db";
 import { fail } from "@/core/http";
 import { enqueue } from "@/core/jobs";
 import { imagePresetUrl } from "@/core/media";
-import { bindVerifiedPhone } from "@/core/phone";
+import { maskPhone, bindVerifiedPhone } from "@/core/phone";
 import { fmtDateTime, fmtPrice, shDate, todaySh } from "@/core/time";
 import { ToolError, type ToolFacts } from "@/core/agent/tool";
 import {
@@ -33,6 +33,7 @@ export const RENTAL_ORDER_STATUS_TEXT: Record<RentalOrderStatus, string> = {
 };
 
 export const orderFullInclude = {
+  user: { select: { phone: true, nickname: true } },
   property: {
     select: {
       id: true,
@@ -48,7 +49,7 @@ export const orderFullInclude = {
 
 export type PropertyOrderFull = Prisma.PropertyOrderGetPayload<{ include: typeof orderFullInclude }>;
 
-export function toRentalOrderView(o: PropertyOrderFull): RentalOrderView {
+export function toRentalOrderView(o: PropertyOrderFull, opts: { forMerchant?: boolean } = {}): RentalOrderView {
   let scheduleText = "";
   if (o.kind === "VIEWING" && o.startAt) {
     const modeLabel = o.viewingMode === "VIDEO" ? "微信视频带看" : "实地看房";
@@ -82,6 +83,13 @@ export function toRentalOrderView(o: PropertyOrderFull): RentalOrderView {
     remark: o.remark ?? undefined,
     rejectReason: o.rejectReason ?? undefined,
     canCancel: o.status === "PENDING" || o.status === "CONFIRMED",
+    ...(opts.forMerchant
+      ? {
+          customerPhoneMasked: maskPhone(o.user?.phone),
+          hasCustomerPhone: Boolean(o.user?.phone),
+          unitLabel: o.unit?.unitLabel,
+        }
+      : {}),
   };
 }
 

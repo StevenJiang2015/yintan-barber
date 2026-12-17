@@ -577,7 +577,7 @@ export const getMyPropertyOrdersTool = defineTool({
         suggestions: ["对比过冬供暖好房", "按天/月租房推荐"],
       };
     }
-    const views = rows.map(toRentalOrderView);
+    const views = rows.map((r) => toRentalOrderView(r));
     return {
       result: {
         count: views.length,

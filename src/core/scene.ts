@@ -4,13 +4,25 @@ import type { ToolDef, ToolOutput } from "./agent/tool";
 import { toOpenAITools } from "./agent/tool";
 import { DEFAULT_SCOPE_KEY } from "./conversation";
 import type { JobHandlerMap } from "./jobs";
-import type { ModelTier, ToolCallTrace } from "./llm";
+import type { ModelTier, TokenUsage, ToolCallTrace, TraceChannel } from "./llm";
+
+/** 单轮动作内可选观测元数据（如房源勾选对比的单次精简 LLM 总结） */
+export type TurnTraceMeta = {
+  channel?: TraceChannel;
+  model?: string;
+  usage?: TokenUsage;
+  ragTopScore?: number | null;
+  factCheckMismatch?: boolean;
+  ttftMs?: number | null;
+  fallbackReason?: string;
+};
 
 export type Turn<TCard> = {
   content: string;
   cards: TCard[];
   suggestions: string[];
   toolTrace?: ToolCallTrace[];
+  traceMeta?: TurnTraceMeta;
 };
 
 /** 场景作用域（由服务端根据入口参数解析，不可由大模型或客户端任意伪造） */
@@ -34,6 +46,7 @@ export interface TurnWriter<TCard> {
   readonly turn: Turn<TCard>;
   say(text: string): void;
   status?(text: string): void;
+  reset?(): void;
   apply(output: ToolOutput<TCard>): void;
   suggest(options: readonly string[]): void;
 }

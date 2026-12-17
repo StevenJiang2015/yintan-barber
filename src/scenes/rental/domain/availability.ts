@@ -1,7 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/core/db";
 import { fail } from "@/core/http";
-import type { StayCalendarDay } from "../cards";
+import { todaySh } from "@/core/time";
+import type { RentalBlockView, RentalUnitOption, StayCalendarDay } from "../cards";
 import { addIsoDays, diffIsoDays, formatIsoDateUtc, parseIsoDateUtc, type RentConfig } from "./config";
 import { resolveDailyRate } from "./pricing";
 
@@ -236,14 +237,103 @@ export async function createRentalBlock(params: {
       throw fail(409, "stay_conflict", `该日期段已有进行中租房单（${conflictOrder.orderNo}），无法锁档`);
     }
 
+    const conflictBlock = await tx.rentalBlock.findFirst({
+      where: {
+        unitId: params.unitId,
+        startDate: { lt: endDt },
+        endDate: { gt: startDt },
+      },
+      select: { startDate: true, endDate: true },
+    });
+    if (conflictBlock) {
+      throw fail(
+        409,
+        "block_conflict",
+        `该日期段与已有锁档（${formatIsoDateUtc(conflictBlock.startDate)} 至 ${formatIsoDateUtc(conflictBlock.endDate)}）重叠`,
+      );
+    }
+
     return tx.rentalBlock.create({
       data: {
         providerId: params.providerId,
         unitId: params.unitId,
         startDate: startDt,
         endDate: endDt,
-        reason: params.reason || "线下占档",
+        reason: params.reason?.trim() || "线下占档",
       },
     });
   });
+}
+
+/** 列出指定商户可租物理套间与当前/未来线下锁档（endDate >= 今天） */
+export async function listRentalBlocks(providerId: string): Promise<{
+  units: RentalUnitOption[];
+  blocks: RentalBlockView[];
+}> {
+  const todayDt = parseIsoDateUtc(todaySh());
+  const [unitRows, blockRows] = await Promise.all([
+    db.rentalUnit.findMany({
+      where: { active: true, property: { providerId, rentEnabled: true, active: true } },
+      include: {
+        property: {
+          select: { id: true, title: true, sort: true, community: { select: { name: true } } },
+        },
+      },
+      orderBy: [{ property: { sort: "asc" } }, { id: "asc" }],
+    }),
+    db.rentalBlock.findMany({
+      where: { providerId, endDate: { gte: todayDt } },
+      include: {
+        unit: {
+          select: {
+            id: true,
+            unitLabel: true,
+            property: {
+              select: { id: true, title: true, community: { select: { name: true } } },
+            },
+          },
+        },
+      },
+      orderBy: [{ startDate: "asc" }, { createdAt: "desc" }],
+    }),
+  ]);
+
+  return {
+    units: unitRows.map((u) => ({
+      id: u.id,
+      unitLabel: u.unitLabel,
+      propertyId: u.property.id,
+      propertyTitle: u.property.title,
+      communityName: u.property.community.name,
+    })),
+    blocks: blockRows.map((b) => ({
+      id: b.id,
+      unitId: b.unit.id,
+      unitLabel: b.unit.unitLabel,
+      propertyId: b.unit.property.id,
+      propertyTitle: b.unit.property.title,
+      communityName: b.unit.property.community.name,
+      startDate: formatIsoDateUtc(b.startDate),
+      endDate: formatIsoDateUtc(b.endDate),
+      reason: b.reason,
+      createdAt: b.createdAt.toISOString(),
+    })),
+  };
+}
+
+/** 释放指定商户的一条线下锁档记录 */
+export async function deleteRentalBlock(providerId: string, blockId: string) {
+  const row = await db.rentalBlock.findFirst({
+    where: { id: blockId, providerId },
+    select: { id: true, unitId: true, startDate: true, endDate: true, reason: true },
+  });
+  if (!row) throw fail(404, "not_found", "未找到该锁档记录");
+  await db.rentalBlock.delete({ where: { id: row.id } });
+  return {
+    id: row.id,
+    unitId: row.unitId,
+    startDate: formatIsoDateUtc(row.startDate),
+    endDate: formatIsoDateUtc(row.endDate),
+    reason: row.reason,
+  };
 }

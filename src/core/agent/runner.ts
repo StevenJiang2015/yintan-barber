@@ -110,6 +110,13 @@ class Out<TCard> implements TurnWriter<TCard> {
     this.emit({ t: "status", d: text });
   }
 
+  reset() {
+    this.turn.content = "";
+    this.turn.cards = [];
+    this.hasStreamedContent = false;
+    this.emit({ t: "reset" });
+  }
+
   apply(o: ToolOutput<TCard>) {
     for (const c of o.cards ?? []) {
       this.turn.cards.push(c);

@@ -1,10 +1,21 @@
 "use client";
 
-import { ChevronRight, Home, Phone, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useEffect } from "react";
+import { ChevronRight, Home, LayoutGrid, Phone, RotateCcw } from "lucide-react";
 import type { SceneClientConfig, SceneHeaderProps, SceneStatusBannerProps } from "@/components/chat/types";
 import type { ChatMessage } from "@/scenes/cards";
 import { RENTAL_QUICK_LABELS, RENTAL_SCENE_ID, type RentalBootstrapData } from "../cards";
+import {
+  buildRentalQuery,
+  RENTAL_COMPARE_EVENT,
+  RENTAL_COMPARE_STORAGE,
+  RENTAL_VIEW_STORAGE,
+  type PendingRentalCompare,
+  type PendingRentalView,
+} from "./compare-pick";
 import { RentalMediaLightboxHost } from "./MediaLightbox";
+import RentalMerchantPanel from "./MerchantPanel";
 import { RentalStatusPill } from "./OrderCards";
 
 const DEFAULT_SUGGESTIONS = [
@@ -23,6 +34,14 @@ function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<Rent
     ? data.scopeProvider.intro || "私域专属房源 · 看房带看与按天租房一站直达"
     : `同城聚合 · 共 ${data.totalProperties} 套核实房源 · 先租后买/一问即对比`;
 
+  const listingsHref = `/rental/listings${buildRentalQuery({
+    city: data.city.id,
+    p: data.scopeProvider?.id ?? null,
+    mode: data.mode ?? null,
+  })}`;
+
+  const isMerchant = Boolean(data.managedProviders && data.managedProviders.length > 0);
+
   return (
     <>
       <header className="z-20 shrink-0 border-b border-gray-200/80 bg-white/95 px-4 py-3 backdrop-blur-md">
@@ -38,6 +57,23 @@ function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<Rent
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href={listingsHref}
+              aria-label="浏览房源库"
+              className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-semibold text-gray-700 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              房源库
+            </Link>
+            {isMerchant && (
+              <Link
+                href="/rental?m=list"
+                aria-label="房产商家工作台"
+                className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+              >
+                商家
+              </Link>
+            )}
             {data.scopeProvider?.phone && (
               <a
                 href={`tel:${data.scopeProvider.phone}`}
@@ -94,6 +130,22 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
   Header: RentalHeader,
   StatusBanner: RentalStatusBanner,
 
+  renderOverlayMode(params) {
+    const m = params.get("m");
+    const mb = params.get("mb");
+    if (m || mb) {
+      return (
+        <RentalMerchantPanel
+          orderId={m && m !== "list" && m !== "blocks" ? m : null}
+          token={params.get("t")}
+          bindToken={mb}
+          initialTab={m === "blocks" ? "blocks" : "orders"}
+        />
+      );
+    }
+    return null;
+  },
+
   parseScope(params) {
     const out: Record<string, string> = {};
     const city = params.get("city");
@@ -120,16 +172,20 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
             {
               type: "property_comparison",
               intent,
-              stayRange: intent === "RENT" && data.featured[0]?.rentQuote
-                ? {
-                    checkIn: data.featured[0].rentQuote.checkIn,
-                    checkOut: data.featured[0].rentQuote.checkOut,
-                    days: data.featured[0].rentQuote.days,
-                  }
-                : undefined,
+              stayRange:
+                intent === "RENT" && data.featured[0]?.rentQuote
+                  ? {
+                      checkIn: data.featured[0].rentQuote.checkIn,
+                      checkOut: data.featured[0].rentQuote.checkOut,
+                      days: data.featured[0].rentQuote.days,
+                    }
+                  : undefined,
               items: data.featured,
               chips: [
-                { label: intent === "RENT" ? "切换看买卖房" : "切换看按天租房", action: { type: "refine_discover", intent: intent === "RENT" ? "SALE" : "RENT", stayDays: 30 } },
+                {
+                  label: intent === "RENT" ? "切换看买卖房" : "切换看按天租房",
+                  action: { type: "refine_discover", intent: intent === "RENT" ? "SALE" : "RENT", stayDays: 30 },
+                },
                 { label: "只看有实拍视频", action: { type: "refine_discover", intent, hasVideo: true } },
               ],
             },
@@ -141,7 +197,17 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
     return [welcomeMsg, ...messages];
   },
 
-  handleSuggestion(label, { sendAction }) {
+  handleSuggestion(label, { sendAction, navigate }) {
+    if (label === "浏览全部房源") {
+      const sp = new URLSearchParams(window.location.search);
+      const qs = buildRentalQuery({
+        city: sp.get("city"),
+        p: sp.get("p"),
+        mode: sp.get("mode"),
+      });
+      navigate(`/rental/listings${qs}`);
+      return true;
+    }
     if (label === RENTAL_QUICK_LABELS.compare_winter) {
       sendAction({ type: "quick", name: "compare_winter" }, { role: "user", content: label });
       return true;
@@ -163,5 +229,56 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
       return true;
     }
     return false;
+  },
+
+  useSceneEffects({ ready, sendAction }) {
+    // 从 /rental/listings 带回「勾选 AI 对比」或「查看单套详情」事件
+    useEffect(() => {
+      if (!ready) return;
+      const consume = () => {
+        const rawCompare = sessionStorage.getItem(RENTAL_COMPARE_STORAGE);
+        if (rawCompare) {
+          sessionStorage.removeItem(RENTAL_COMPARE_STORAGE);
+          try {
+            const picked = JSON.parse(rawCompare) as PendingRentalCompare;
+            if (Array.isArray(picked.propertyIds) && picked.propertyIds.length >= 2) {
+              sendAction(
+                {
+                  type: "compare_properties",
+                  propertyIds: picked.propertyIds.slice(0, 3),
+                  intent: picked.intent,
+                  stayDays: picked.stayDays,
+                  summarize: true,
+                },
+                { role: "user", content: `AI 帮我对比选中的 ${Math.min(picked.propertyIds.length, 3)} 套房源` },
+              );
+              return;
+            }
+          } catch {
+            // 忽略损坏缓存
+          }
+        }
+
+        const rawView = sessionStorage.getItem(RENTAL_VIEW_STORAGE);
+        if (rawView) {
+          sessionStorage.removeItem(RENTAL_VIEW_STORAGE);
+          try {
+            const picked = JSON.parse(rawView) as PendingRentalView;
+            if (picked.propertyId) {
+              sendAction(
+                { type: "view_property", propertyId: picked.propertyId },
+                { role: "user", content: picked.title ? `查看房源：${picked.title}` : "查看房源详情" },
+              );
+            }
+          } catch {
+            // 忽略损坏缓存
+          }
+        }
+      };
+
+      consume();
+      window.addEventListener(RENTAL_COMPARE_EVENT, consume);
+      return () => window.removeEventListener(RENTAL_COMPARE_EVENT, consume);
+    }, [ready, sendAction]);
   },
 };

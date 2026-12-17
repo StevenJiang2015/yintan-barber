@@ -161,5 +161,5 @@ export async function transitionPropertyOrder(params: {
     },
   });
 
-  return toRentalOrderView(updated);
+  return toRentalOrderView(updated, { forMerchant: params.actor === "merchant" });
 }

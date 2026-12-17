@@ -7,7 +7,7 @@ import { appendMessage, getConversation, saveSlots } from "../conversation";
 import { fail } from "../http";
 import { recordAgentTrace } from "../llm";
 import { checkDailyAiQuota, checkRateLimit } from "../quota";
-import { DEFAULT_SCENE_SCOPE, type Scene } from "../scene";
+import { DEFAULT_SCENE_SCOPE, type Scene, type TurnTraceMeta } from "../scene";
 import { maybeRefreshSummary } from "./context";
 import { runSceneAction, runSceneTextWithMeta, type RunMeta } from "./runner";
 
@@ -75,11 +75,15 @@ export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots exten
     async start(controller) {
       const emit = (e: StreamEvent<TCard>) => controller.enqueue(encoder.encode(`${JSON.stringify(e)}\n`));
       let meta: RunMeta | undefined;
+      let actionMeta: TurnTraceMeta | undefined;
       let ok = true;
       try {
         const turn =
           action !== undefined
-            ? await runSceneAction(scene, ctx, action, emit)
+            ? await runSceneAction(scene, ctx, action, emit).then((t) => {
+                actionMeta = t.traceMeta;
+                return t;
+              })
             : await runSceneTextWithMeta(scene, ctx, conv.id, input.text!, emit, {
                 summary: conv.summary,
                 consumeAiQuota: async () => (await checkDailyAiQuota(user.id, scene.id)).allowed,
@@ -106,23 +110,24 @@ export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots exten
         controller.close();
         const totalMs = Date.now() - startedAt;
         runBg(async () => {
+          const isAction = action !== undefined;
           await recordAgentTrace({
             requestId,
             conversationId: conv.id,
             sceneId: scene.id,
             scopeKey: scope.scopeKey,
             providerId: scope.providerId ?? null,
-            channel: action !== undefined ? "action" : (meta?.channel ?? "fallback"),
-            model: meta?.model ?? null,
-            toolRounds: meta?.toolRounds ?? 0,
-            toolCalls: meta?.toolCalls ?? [],
-            usage: meta?.usage,
-            ragTopScore: meta?.ragTopScore ?? null,
-            factCheckMismatch: meta?.factCheckMismatch ?? false,
-            ttftMs: meta?.ttftMs ?? null,
+            channel: isAction ? (actionMeta?.channel ?? "action") : (meta?.channel ?? "fallback"),
+            model: isAction ? (actionMeta?.model ?? null) : (meta?.model ?? null),
+            toolRounds: isAction ? 0 : (meta?.toolRounds ?? 0),
+            toolCalls: isAction ? [] : (meta?.toolCalls ?? []),
+            usage: isAction ? actionMeta?.usage : meta?.usage,
+            ragTopScore: isAction ? (actionMeta?.ragTopScore ?? null) : (meta?.ragTopScore ?? null),
+            factCheckMismatch: isAction ? (actionMeta?.factCheckMismatch ?? false) : (meta?.factCheckMismatch ?? false),
+            ttftMs: isAction ? (actionMeta?.ttftMs ?? null) : (meta?.ttftMs ?? null),
             totalMs,
             ok,
-            fallbackReason: meta?.fallbackReason ?? null,
+            fallbackReason: isAction ? (actionMeta?.fallbackReason ?? null) : (meta?.fallbackReason ?? null),
           });
           if (ok && action === undefined) {
             await maybeRefreshSummary(conv.id);

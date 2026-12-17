@@ -5,6 +5,7 @@ import { RENTAL_SCENE_ID, type RentalIntent, type RentalOrderKind, type RentalVi
 const PURPOSE = {
   proposal: `${RENTAL_SCENE_ID}:proposal`,
   merchant: `${RENTAL_SCENE_ID}:merchant`,
+  bind: `${RENTAL_SCENE_ID}:bind`,
 } as const;
 
 export type RentalProposalPayload = {
@@ -32,6 +33,11 @@ export type RentalMerchantLinkPayload = {
   providerId: string;
 };
 
+export type RentalBindPayload = {
+  providerId: string;
+  role: "OWNER" | "STAFF";
+};
+
 /** 提案确认令牌 15 分钟有效，锁死商户、房源、时间/日期与估算价 */
 export const signRentalProposal = (p: RentalProposalPayload) => signToken(PURPOSE.proposal, p, "15m");
 export const verifyRentalProposal = (t: string | null | undefined) =>
@@ -41,3 +47,9 @@ export const signRentalMerchantLink = (orderId: string, providerId: string) =>
   signToken(PURPOSE.merchant, { oid: orderId, providerId } satisfies RentalMerchantLinkPayload, "7d");
 export const verifyRentalMerchantLink = (t: string | null | undefined) =>
   verifyToken<RentalMerchantLinkPayload>(t, PURPOSE.merchant);
+
+/** 商户成员零密码绑定令牌（默认 7 天有效），与理发 haircut:bind 物理隔离 */
+export const signRentalBind = (providerId: string, role: "OWNER" | "STAFF" = "OWNER", expiresIn = "7d") =>
+  signToken(PURPOSE.bind, { providerId, role } satisfies RentalBindPayload, expiresIn);
+export const verifyRentalBind = (t: string | null | undefined) =>
+  verifyToken<RentalBindPayload>(t, PURPOSE.bind);

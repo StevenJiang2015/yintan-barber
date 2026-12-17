@@ -327,10 +327,10 @@ test("PostgreSQL 并发防撞与交易闭环：看房双并发409、租房双并
   } finally {
     await db.auditLog.deleteMany({ where: { actorId: { in: createdUserIds } } });
     if (createdBlockIds.length) await db.rentalBlock.deleteMany({ where: { id: { in: createdBlockIds } } });
-    if (createdOrderIds.length) {
-      await db.job.deleteMany({ where: { type: { startsWith: "rental." } } });
-      await db.propertyOrder.deleteMany({ where: { id: { in: createdOrderIds } } });
-    }
+    await db.job.deleteMany({ where: { type: { startsWith: "rental." } } });
+    await db.propertyOrder.deleteMany({
+      where: { OR: [{ id: { in: createdOrderIds } }, { userId: { in: createdUserIds } }] },
+    });
     await db.message.deleteMany({ where: { conversation: { userId: { in: createdUserIds } } } });
     await db.conversation.deleteMany({ where: { userId: { in: createdUserIds } } });
     await db.user.deleteMany({ where: { id: { in: createdUserIds } } });

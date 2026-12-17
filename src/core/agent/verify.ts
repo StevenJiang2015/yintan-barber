@@ -83,8 +83,8 @@ export function recordFacts(ledger: FactLedger, facts?: ToolFacts): void {
 /** 从回复文本中提取明确带货币/价格单位的金额（单位：分） */
 export function extractAmountsCents(text: string): { raw: string; cents: number }[] {
   const out: { raw: string; cents: number }[] = [];
-  // 匹配：¥4,320 / ￥150.5 / 4320元 / 150块 / 128万 / 150/晚 / 150/天
-  const re = /(?:[¥￥]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(\s*万)?)|(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(万元|万|元|块|\/晚|\/天|\/日|\/月)/g;
+  // 匹配：¥4,320 / ¥3888 / ￥150.5 / 4320元 / 150块 / 128万 / 150/晚 / 150/天
+  const re = /(?:[¥￥]\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(\s*万)?)|(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(万元|万|元|块|\/晚|\/天|\/日|\/月)/g;
   for (const m of text.matchAll(re)) {
     const raw = m[0];
     const numStr = (m[1] ?? m[3] ?? "").replace(/,/g, "");

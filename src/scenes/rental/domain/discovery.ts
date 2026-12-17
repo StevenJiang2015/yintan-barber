@@ -6,12 +6,15 @@ import { imagePresetUrl } from "@/core/media";
 import { chineseBigrams, cosineSimilarity, searchKnowledge, type RagHit } from "@/core/rag";
 import { addDays, fmtPrice, todaySh } from "@/core/time";
 import type { ToolFacts } from "@/core/agent/tool";
-import type {
-  PropertyDetailView,
-  PropertySummary,
-  RentalComparisonChip,
-  RentalIntent,
-  StayQuoteView,
+import {
+  RENTAL_SCENE_ID,
+  type PropertyDetailView,
+  type PropertySummary,
+  type RentalComparisonChip,
+  type RentalDistrictOption,
+  type RentalIntent,
+  type RentalListingsResponse,
+  type StayQuoteView,
 } from "../cards";
 import { filterAvailablePropertyIds } from "./availability";
 import { addIsoDays, diffIsoDays, parseRentConfig, parseSaleConfig } from "./config";
@@ -563,4 +566,66 @@ export async function getPropertyDetailById(params: {
   if (!row) return null;
   const { detail, facts } = toPropertyDetail(row);
   return { row, detail, facts };
+}
+
+/** 确定性房源库筛选（供 /rental/listings 0-Token 浏览与勾选对比，强绑 cityId 与私域 providerId） */
+export async function queryRentalListings(params: {
+  cityId: string;
+  scopeProviderId?: string;
+  intent?: "SALE" | "RENT" | "ALL";
+  districtId?: string;
+  hasVideo?: boolean;
+  stayDays?: number;
+}): Promise<RentalListingsResponse> {
+  const todayIso = todaySh();
+  const intent = params.intent ?? "ALL";
+  const stayDays =
+    intent !== "SALE" && params.stayDays && Number.isFinite(params.stayDays)
+      ? Math.min(180, Math.max(2, Math.round(params.stayDays)))
+      : undefined;
+  const stayRange = stayDays
+    ? (() => {
+        const checkIn = addDays(todayIso, 1);
+        return { checkIn, checkOut: addIsoDays(checkIn, stayDays) };
+      })()
+    : undefined;
+
+  const [cityRow, providerRow, districts, rows] = await Promise.all([
+    db.city.findUnique({ where: { id: params.cityId }, select: { id: true, name: true } }),
+    params.scopeProviderId
+      ? db.provider.findFirst({
+          where: { id: params.scopeProviderId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve(null),
+    db.district.findMany({
+      where: { cityId: params.cityId },
+      orderBy: { sort: "asc" },
+      select: { id: true, name: true },
+    }),
+    db.property.findMany({
+      where: {
+        cityId: params.cityId,
+        active: true,
+        provider: { status: "ACTIVE" },
+        ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
+        ...(intent === "SALE" ? { saleEnabled: true } : intent === "RENT" ? { rentEnabled: true } : {}),
+        ...(params.districtId ? { districtId: params.districtId } : {}),
+        ...(params.hasVideo ? { hasVideo: true } : {}),
+      },
+      include: propertyFullInclude,
+      orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
+    }),
+  ]);
+
+  const items = rows.map((r) => toPropertySummary(r, { todayIso, stayRange }).summary);
+  const districtOptions: RentalDistrictOption[] = districts;
+
+  return {
+    city: cityRow ?? { id: params.cityId, name: "乳山银滩" },
+    scopeProvider: providerRow ?? null,
+    districts: districtOptions,
+    items,
+    total: items.length,
+  };
 }

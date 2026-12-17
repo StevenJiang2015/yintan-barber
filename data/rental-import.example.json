@@ -1,0 +1,72 @@
+{
+  "properties": [
+    {
+      "id": "prop-hj-2b-warm",
+      "providerId": "provider-yintan-haian",
+      "cityId": "yintan",
+      "districtId": "dist-yintan-west",
+      "communityId": "comm-haijing-huayuan",
+      "title": "海景花园 暖冬电梯两居（先租后买优选）",
+      "subtitle": "市政集中供暖 · 步行5分钟西区早市 · 全明南北通透",
+      "layout": "2室1厅1卫",
+      "bedrooms": 2,
+      "areaSqm": 82,
+      "floorInfo": "8/15层",
+      "hasElevator": true,
+      "orientation": "南北通透",
+      "seaView": false,
+      "maxGuests": 4,
+      "amenities": ["市政集中供暖", "电梯", "燃气做饭", "洗烘一体机", "高速Wi-Fi"],
+      "highlights": ["冬季室内22℃", "步行5分钟早市", "支持先租后买"],
+      "description": "位于银滩西区口碑常住小区海景花园中层，南北通透全明户型，已稳定接入市政集中供暖。家具家电齐全，厨房配抽油烟机与燃气灶，阳台带洗烘一体机，出南门步行5分钟即达早市与社区卫生站，非常适合带父母过冬常住。",
+      "coverPosterKey": "rental/posters/hj-2b-warm.svg",
+      "saleEnabled": true,
+      "saleConfig": {
+        "listPriceWan": 28.8,
+        "unitPricePerSqm": 3512,
+        "propertyRights": "70年大产权 · 满五唯一",
+        "taxNote": "免增值税，仅契税",
+        "negotiable": true
+      },
+      "rentEnabled": true,
+      "rentConfig": {
+        "minStayDays": 3,
+        "depositCents": 50000,
+        "utilityNote": "长租水电燃气按民用表实缴，冬季暖气费按物业标准分摊",
+        "baseDailyCents": 18000,
+        "seasonalDailyRates": [
+          { "name": "暑期旺季", "months": [7, 8], "dailyCents": 28000 },
+          { "name": "冬季过冬特惠", "months": [11, 12, 1, 2, 3], "dailyCents": 15000 }
+        ],
+        "specialDateRates": [],
+        "durationDiscounts": [
+          { "minDays": 7, "rate": 0.9, "label": "周租9折" },
+          { "minDays": 15, "rate": 0.82, "label": "半月8.2折" },
+          { "minDays": 30, "rate": 0.72, "label": "月租7.2折" },
+          { "minDays": 60, "rate": 0.65, "label": "过冬6.5折" }
+        ]
+      },
+      "sort": 10,
+      "units": [
+        {
+          "id": "unit-hj-2b-1",
+          "unitLabel": "8栋802室",
+          "active": true
+        }
+      ],
+      "media": [
+        {
+          "type": "VIDEO",
+          "roomTag": "living",
+          "storageKey": "rental/videos/demo-walkthrough.mp4",
+          "posterKey": "rental/posters/hj-2b-warm.svg",
+          "durationSec": 45,
+          "caption": "一镜到底实拍：南北通透客厅、市政暖气片实景、南阳台洗烘一体机与燃气明厨",
+          "aiSummary": "海景花园8层电梯两居实拍，采光充足，暖气片完好，带洗烘一体机和燃气厨房，适合老人过冬。",
+          "moderationStatus": "APPROVED",
+          "sort": 0
+        }
+      ]
+    }
+  ]
+}

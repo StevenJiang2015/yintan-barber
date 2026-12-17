@@ -98,21 +98,32 @@ export function cosineSimilarity(a: readonly number[], b: readonly number[]): nu
   return Math.max(0, Math.min(1, raw));
 }
 
-/** 基于中文二元 Bigram 覆盖率的轻量词法匹配分（标题/标签权重略高），归入 [0, 1] */
-export function lexicalScore(queryBigrams: readonly string[], chunk: Pick<IndexedChunk, "docTitle" | "heading" | "content" | "tags">): number {
+/** 基于中文二元 Bigram 覆盖率的轻量词法匹配分（支持可选高频背景词降权，切片标题/标签权重略高、仅命中文档总标题降权），归入 [0, 1] */
+export function lexicalScore(
+  queryBigrams: readonly string[],
+  chunk: Pick<IndexedChunk, "docTitle" | "heading" | "content" | "tags">,
+  idfMap?: ReadonlyMap<string, number>,
+): number {
   if (!queryBigrams.length) return 0;
-  const titleText = `${chunk.docTitle} ${chunk.heading} ${chunk.tags.join(" ")}`.toLowerCase();
+  const sectionText = `${chunk.heading} ${chunk.tags.join(" ")}`.toLowerCase();
   const bodyText = chunk.content.toLowerCase();
+  const docTitleText = chunk.docTitle.toLowerCase();
 
   let matchedWeight = 0;
+  let totalWeight = 0;
   for (const gram of queryBigrams) {
-    if (titleText.includes(gram)) {
-      matchedWeight += 1.25;
+    const idf = idfMap?.get(gram) ?? 1;
+    totalWeight += idf;
+    if (sectionText.includes(gram)) {
+      matchedWeight += 1.25 * idf;
     } else if (bodyText.includes(gram)) {
-      matchedWeight += 1.0;
+      matchedWeight += 1.0 * idf;
+    } else if (docTitleText.includes(gram)) {
+      matchedWeight += 0.5 * idf;
     }
   }
-  return Math.min(1, matchedWeight / queryBigrams.length);
+  if (totalWeight <= 0) return 0;
+  return Math.min(1, matchedWeight / totalWeight);
 }
 
 const RRF_K = 40;
@@ -122,7 +133,7 @@ const LEXICAL_WEIGHT = 0.35;
 /**
  * 纯函数混合排序器：
  * - 有向量时：余弦(0.65) + Bigram(0.35) RRF 融合排序，置信度分采用加权归一化分供 V4a 门控；
- * - 无向量（mock / 未配置 Key）时：纯 Bigram 词法降级，保证零外部依赖可测可用。
+ * - 无向量（mock / 未配置 Key）时：纯词法降级（对跨文档高频背景词降权），抑制“城市名”等通用词误触发，保证零外部依赖可测可用。
  */
 export function rankChunks(params: {
   query: string;
@@ -141,9 +152,24 @@ export function rankChunks(params: {
   const qVec = params.queryEmbedding ?? [];
   const useVector = qVec.length > 0 && params.candidates.some((c) => c.embedding.length === qVec.length);
 
+  // 当候选切片数 >= 4 时，对跨文档高频背景词（出现在 >= 40% 切片中，如城市名/通用词）做降权，防止误触发 V4a 门控
+  let idfMap: Map<string, number> | undefined;
+  if (params.candidates.length >= 4 && qBigrams.length > 0) {
+    const n = params.candidates.length;
+    const haystack = params.candidates.map((c) => `${c.docTitle} ${c.heading} ${c.tags.join(" ")} ${c.content}`.toLowerCase());
+    idfMap = new Map();
+    for (const gram of qBigrams) {
+      let df = 0;
+      for (const text of haystack) {
+        if (text.includes(gram)) df += 1;
+      }
+      idfMap.set(gram, df / n >= 0.4 ? 0.2 : 1.0);
+    }
+  }
+
   const scored = params.candidates.map((chunk) => {
     const vScore = useVector ? cosineSimilarity(qVec, chunk.embedding) : 0;
-    const lScore = lexicalScore(qBigrams, chunk);
+    const lScore = lexicalScore(qBigrams, chunk, idfMap);
     return { chunk, vScore, lScore, rrf: 0, finalScore: 0 };
   });
 
