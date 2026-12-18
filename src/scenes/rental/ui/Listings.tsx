@@ -15,9 +15,9 @@ import {
 } from "./compare-pick";
 
 const INTENT_TABS = [
-  ["ALL", "全部"],
   ["SALE", "买卖看房"],
   ["RENT", "按天租房"],
+  ["ALL", "全部"],
 ] as const;
 
 type IntentTab = (typeof INTENT_TABS)[number][0];
@@ -36,8 +36,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
   const urlMode = params.get("mode");
   const qs = buildRentalQuery({ city, p, mode: urlMode });
 
-  const initialIntent: IntentTab =
-    urlMode === "buy" ? "SALE" : urlMode === "rent" ? "RENT" : "ALL";
+  const initialIntent: IntentTab = urlMode === "rent" ? "RENT" : "SALE";
 
   const [intent, setIntent] = useState<IntentTab>(initialIntent);
   const [districtId, setDistrictId] = useState<string>("");

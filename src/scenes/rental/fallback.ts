@@ -25,7 +25,13 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
       return;
     }
     const intent: RentalIntent =
-      action.name === "compare_buy" ? "SALE" : action.name === "compare_rent" ? "RENT" : ctx.scope.mode === "buy" ? "SALE" : "RENT";
+      action.name === "compare_buy"
+        ? "SALE"
+        : action.name === "compare_rent" || action.name === "compare_winter"
+          ? "RENT"
+          : ctx.scope.mode === "rent"
+            ? "RENT"
+            : "SALE";
     const res = await discoverPropertiesTool.execute(
       ctx,
       {
@@ -54,7 +60,8 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
   }
 
   if (action.type === "refine_discover") {
-    const intent: RentalIntent = action.intent ?? ctx.slots.explore?.mode ?? "RENT";
+    const intent: RentalIntent =
+      action.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "rent" ? "RENT" : "SALE");
     const res = await discoverPropertiesTool.execute(
       ctx,
       {
@@ -92,7 +99,7 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
   if (action.type === "compare_properties") {
     if (action.summarize) {
       const intent: RentalIntent =
-        action.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "buy" ? "SALE" : "RENT");
+        action.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "rent" ? "RENT" : "SALE");
       let pushedCards: Card[] = [];
       const res = await summarizeSelectedComparison({
         propertyIds: action.propertyIds,
@@ -307,7 +314,7 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
 
   // 4. 默认走复合发现与横向对比引擎
   const isBuy = /买房|二手房|总价|产权|出售|在售|购买/.test(t) && !/先租|短住|月租|按天/.test(t);
-  const intent: RentalIntent = isBuy ? "SALE" : /租|住|过冬|度假|短住|月租|周租/.test(t) ? "RENT" : ctx.scope.mode === "buy" ? "SALE" : "RENT";
+  const intent: RentalIntent = isBuy ? "SALE" : /租|住|过冬|度假|短住|月租|周租/.test(t) ? "RENT" : ctx.scope.mode === "rent" ? "RENT" : "SALE";
   const stayDays = intent === "RENT" ? (extractStayDays(t) ?? (/过冬/.test(t) ? 60 : 7)) : undefined;
 
   const res = await discoverPropertiesTool.execute(

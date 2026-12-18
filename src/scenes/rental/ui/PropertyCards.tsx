@@ -1,6 +1,7 @@
 "use client";
 
-import { Building2, Calendar, ChevronRight, Flame, MapPin, Play, Sparkles, Video, Waves } from "lucide-react";
+import { useState } from "react";
+import { Building2, Calendar, ChevronRight, Flame, MapPin, Pause, Play, Sparkles, Video, Waves } from "lucide-react";
 import type { CardHandlers } from "@/components/cards/types";
 import { fmtPrice } from "@/core/time";
 import type { PropertySummary, RentalBootstrapData, RentalCard } from "../cards";
@@ -12,7 +13,7 @@ function formatDur(sec?: number) {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
 
-/** 横向对比卡：2–3 套房源核心参数 + 精确报价 + WebP 封面视频角标 + 0-Token 底部微调胶囊 */
+/** 横向对比卡：2–3 套房源核心参数 + 精确报价 + WebP 封面视频角标 + 无缝向右轮播 + 0-Token 底部微调胶囊 */
 export function PropertyComparisonCard({
   card,
   h,
@@ -20,6 +21,12 @@ export function PropertyComparisonCard({
   card: Extract<RentalCard, { type: "property_comparison" }>;
   h: CardHandlers;
 }) {
+  const [manualPaused, setManualPaused] = useState(false);
+  const [interacting, setInteracting] = useState(false);
+  const enableMarquee = card.items.length > 1;
+  const paused = manualPaused || interacting;
+  const durationSec = Math.max(18, card.items.length * 7);
+
   const boot = h.bootstrap?.data as Partial<RentalBootstrapData> | undefined;
   const listingsHref = `/rental/listings${buildRentalQuery({
     city: boot?.city?.id,
@@ -41,37 +48,11 @@ export function PropertyComparisonCard({
     });
   };
 
-  return (
-    <div className="w-full max-w-[340px] overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-[#FAF8F5] px-3.5 py-2.5">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-900">
-          <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-          {card.intent === "SALE" ? "在售房源横向对比" : "可住房源实时对比"}
-          {card.stayRange ? ` · ${card.stayRange.days}晚` : ""}
-        </span>
-        <button
-          type="button"
-          onClick={() => h.navigate(listingsHref)}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-teal-700 hover:text-teal-800"
-        >
-          全部房源
-          <ChevronRight className="h-3 w-3" />
-        </button>
-      </div>
-
-      {card.relaxedReason && (
-        <div className="border-b border-amber-100 bg-amber-50/90 px-3.5 py-2 text-[11px] leading-snug text-amber-900">
-          {card.relaxedReason}
-        </div>
-      )}
-
-      {/* 横向对比卡流（严禁列表渲染 <video>，一律 WebP 封面 + 角标按需播放） */}
-      <div className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3">
-        {card.items.map((p) => (
-          <div
-            key={p.id}
-            className="flex w-[248px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-2xs"
-          >
+  const renderPropertyTile = (p: PropertySummary, key: string) => (
+    <div
+      key={key}
+      className="flex w-[248px] shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-2xs"
+    >
             {/* 封面 + 视频时长角标 */}
             <button
               type="button"
@@ -83,6 +64,7 @@ export function PropertyComparisonCard({
                 src={p.coverUrl}
                 alt={p.title}
                 loading="lazy"
+                draggable={false}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
@@ -219,8 +201,88 @@ export function PropertyComparisonCard({
               </div>
             </div>
           </div>
-        ))}
+  );
+
+  return (
+    <div className="w-full max-w-[340px] overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm">
+      <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-[#FAF8F5] px-3.5 py-2.5">
+        <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs font-bold text-gray-900">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+          <span className="truncate">
+            {card.intent === "SALE" ? "在售房源横向对比" : "可住房源实时对比"}
+            {card.stayRange ? ` · ${card.stayRange.days}晚` : ""}
+          </span>
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => h.navigate(listingsHref)}
+            className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-teal-50 px-2 py-1 text-[11px] font-medium text-teal-800 transition hover:bg-teal-100"
+          >
+            全部房源
+            <ChevronRight className="h-3 w-3" />
+          </button>
+          {enableMarquee && (
+            <button
+              type="button"
+              onClick={() => setManualPaused((p) => !p)}
+              aria-label={manualPaused ? "继续滑动" : "暂停滑动"}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-[11px] font-medium text-gray-600 transition hover:bg-teal-50 hover:text-teal-800"
+            >
+              {manualPaused ? (
+                <>
+                  <Play className="h-3 w-3 fill-current" />
+                  继续
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3 w-3 fill-current" />
+                  暂停
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
+
+      {card.relaxedReason && (
+        <div className="border-b border-amber-100 bg-amber-50/90 px-3.5 py-2 text-[11px] leading-snug text-amber-900">
+          {card.relaxedReason}
+        </div>
+      )}
+
+      {/* 横向无缝向右自动轮播视口（严禁列表渲染 <video>，一律 WebP 封面 + 角标按需播放） */}
+      {enableMarquee ? (
+        <div
+          className="relative overflow-hidden py-3 select-none"
+          onMouseEnter={() => setInteracting(true)}
+          onMouseLeave={() => setInteracting(false)}
+          onTouchStart={() => setInteracting(true)}
+          onTouchEnd={() => setInteracting(false)}
+          onTouchCancel={() => setInteracting(false)}
+        >
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-white to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-white to-transparent" />
+
+          <div
+            className="flex w-max"
+            style={{
+              animation: `marquee-ltr ${durationSec}s linear infinite`,
+              animationPlayState: paused ? "paused" : "running",
+            }}
+          >
+            {[0, 1].map((dupIdx) => (
+              <div key={dupIdx} className="flex shrink-0 gap-2.5 pr-2.5">
+                {card.items.map((p) => renderPropertyTile(p, `${dupIdx}-${p.id}`))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-center p-3">
+          {card.items.map((p) => renderPropertyTile(p, p.id))}
+        </div>
+      )}
 
       {/* 底部 0-Token 微调胶囊 */}
       {card.chips && card.chips.length > 0 && (

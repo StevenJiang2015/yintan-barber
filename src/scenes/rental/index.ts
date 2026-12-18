@@ -65,8 +65,8 @@ export async function buildRentalBootstrapData(user: User, scope: SceneScope): P
     discoverProperties({
       cityId,
       scopeProviderId: scope.providerId,
-      intent: scope.mode === "buy" ? "SALE" : "RENT",
-      stayDays: scope.mode === "buy" ? undefined : 7,
+      intent: scope.mode === "rent" ? "RENT" : "SALE",
+      stayDays: scope.mode === "rent" ? 7 : undefined,
       limit: 3,
     }),
     listUserProviders(user.id, RENTAL_SCENE_ID),

@@ -182,7 +182,7 @@ export const comparePropertiesTool = defineTool({
   async run(ctx: RentalCtx, args) {
     const ids = args.propertyIds?.length ? args.propertyIds : (ctx.slots.explore?.activePropertyIds ?? []);
     if (!ids.length) throw new ToolError("当前还没有候选房源，请先告诉我想找什么条件的房子");
-    const intent: RentalIntent = args.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "buy" ? "SALE" : "RENT");
+    const intent: RentalIntent = args.intent ?? ctx.slots.explore?.mode ?? (ctx.scope.mode === "rent" ? "RENT" : "SALE");
 
     const res = await comparePropertiesByIds({
       propertyIds: ids,

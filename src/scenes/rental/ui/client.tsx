@@ -19,10 +19,10 @@ import RentalMerchantPanel from "./MerchantPanel";
 import { RentalStatusPill } from "./OrderCards";
 
 const DEFAULT_SUGGESTIONS = [
-  "对比过冬供暖好房",
-  "按天/月租房推荐",
   "对比热销海景房",
   "只看有实拍视频",
+  "对比过冬供暖好房",
+  "按天/月租房推荐",
 ] as const;
 
 function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<RentalBootstrapData>) {
@@ -158,10 +158,14 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
   },
 
   buildInitialMessages({ data, messages }) {
-    const intent = data.mode === "buy" ? "SALE" : "RENT";
+    const intent = data.mode === "rent" ? "RENT" : "SALE";
     const welcomeText = data.scopeProvider
-      ? `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的买房、租房或过冬条件，我帮您一次对比房源并算清阶梯价：`
-      : `您好！我是${data.city.name}旅居看房/租房 AI 顾问。直接用自然语言告诉我需求（例如“冬天带父母住俩月，要供暖好买菜方便、电梯两居”），一句帮您对比好房：`;
+      ? intent === "RENT"
+        ? `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的按天租房或过冬条件，我帮您一次对比房源并算清阶梯价：`
+        : `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的买房预算、户型或看房条件，我帮您一次对比精选在售好房：`
+      : intent === "RENT"
+        ? `您好！我是${data.city.name}旅居看房/租房 AI 顾问。直接用自然语言告诉我需求（例如“冬天带父母住俩月，要供暖好买菜方便、电梯两居”），一句帮您对比好房：`
+        : `您好！我是${data.city.name}旅居看房/租房 AI 顾问。默认优先为您展示热销在售房源，直接告诉我预算、小区或户型（例如“看两居海景电梯房，总价25万以内带供暖”），一句帮您对比好房：`;
 
     const welcomeMsg: ChatMessage = {
       id: "rental-welcome",

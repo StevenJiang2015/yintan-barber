@@ -13,13 +13,13 @@ export type RentalCtx = {
 };
 
 export const RENTAL_FALLBACK_SUGGESTIONS = [
+  "对比热销海景房",
+  "只看有实拍视频",
   "对比过冬供暖好房",
   "按天/月租房推荐",
-  "只看有实拍视频",
-  "我的看房/租房单",
 ] as const;
 
-export const RENTAL_EMPTY_REPLY = "您好！想先了解乳山银滩哪个片区，还是直接让我帮您对比几套可租/在售好房？";
+export const RENTAL_EMPTY_REPLY = "您好！想先看看乳山银滩的热销在售好房，还是了解片区配套或按天租房？";
 
 function detectStageHint(ctx: RentalCtx): string {
   const { explore, orderDraft } = ctx.slots;
@@ -55,7 +55,7 @@ export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
   const dynamicTail = [
     `当前时间：${nowContext()}。`,
     scopeDesc,
-    ctx.scope.mode ? `入口预设意图：${ctx.scope.mode === "buy" ? "买卖看房（SALE）" : "按天租房（RENT）"}。` : "",
+    `入口预设意图：${ctx.scope.mode === "rent" ? "按天租房（RENT）" : "买卖看房（SALE，用户未明确提及租房/短住时默认优先买卖看房）"}。`,
     `工作记忆：${JSON.stringify({
       preferences: ctx.slots.preferences ?? {},
       explore: ctx.slots.explore ?? {},
