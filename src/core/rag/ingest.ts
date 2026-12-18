@@ -1,6 +1,8 @@
 import { db } from "../db";
-import { embedTexts } from "../llm";
+import { embedTexts, isLlmEnabled } from "../llm";
 import { hashContent, splitMarkdown } from "./chunk";
+
+export type KnowledgeEmbedder = (texts: readonly string[]) => Promise<number[][]>;
 
 export type IngestKnowledgeDocInput = {
   sceneId: string;
@@ -14,19 +16,23 @@ export type IngestKnowledgeDocInput = {
   tags?: string[];
   maxChunkChars?: number;
   force?: boolean;
+  /** 可选自定义向量生成器（主要供单测注入，缺省走 core/llm embedTexts） */
+  embedder?: KnowledgeEmbedder;
 };
 
 export type IngestKnowledgeDocResult = {
   docId: string;
   skipped: boolean;
+  backfilled: boolean;
   chunkCount: number;
 };
 
 /**
  * 幂等增量同步单篇共享知识文档：
- * 1. 计算 contentHash，未变化则跳过（避免重复消耗 Embedding 费用）；
- * 2. Markdown 切分并批量生成向量（mock 模式自动写入空向量，检索走 Bigram 降级）；
- * 3. 单事务内原子更新 KnowledgeDoc 与全部 KnowledgeChunk。
+ * 1. 计算 contentHash，未变化且无需补算向量时跳过（避免重复消耗 Embedding 费用）；
+ * 2. 若启用了真实 Embedding（或传入 embedder）且旧切片向量为空，自动触发补算；
+ * 3. Markdown 切分并批量生成向量（mock 模式自动写入空向量，检索走 Bigram 降级）；
+ * 4. 单事务内原子更新 KnowledgeDoc 与全部 KnowledgeChunk。
  */
 export async function ingestKnowledgeDoc(input: IngestKnowledgeDocInput): Promise<IngestKnowledgeDocResult> {
   const contentHash = hashContent(
@@ -43,16 +49,27 @@ export async function ingestKnowledgeDoc(input: IngestKnowledgeDocInput): Promis
 
   const existing = await db.knowledgeDoc.findUnique({
     where: { sceneId_slug: { sceneId: input.sceneId, slug: input.slug } },
-    select: { id: true, contentHash: true, _count: { select: { chunks: true } } },
+    select: {
+      id: true,
+      contentHash: true,
+      chunks: { select: { embedding: true } },
+    },
   });
 
-  if (existing && !input.force && existing.contentHash === contentHash) {
-    return { docId: existing.id, skipped: true, chunkCount: existing._count.chunks };
+  const canEmbed = Boolean(input.embedder) || isLlmEnabled();
+  const hasEmptyEmbedding = existing
+    ? existing.chunks.some((c) => c.embedding.length === 0) ||
+      (existing.chunks.length === 0 && input.content.trim().length > 0)
+    : false;
+  const needsEmbeddingBackfill = Boolean(existing && canEmbed && hasEmptyEmbedding);
+
+  if (existing && !input.force && !needsEmbeddingBackfill && existing.contentHash === contentHash) {
+    return { docId: existing.id, skipped: true, backfilled: false, chunkCount: existing.chunks.length };
   }
 
   const pieces = splitMarkdown(input.content, input.maxChunkChars ?? 300);
   const textsToEmbed = pieces.map((p) => `${input.title}${p.heading ? ` / ${p.heading}` : ""}\n${p.content}`);
-  const embeddings = await embedTexts(textsToEmbed);
+  const embeddings = await (input.embedder ?? embedTexts)(textsToEmbed);
 
   const doc = await db.$transaction(async (tx) => {
     const saved = await tx.knowledgeDoc.upsert({
@@ -99,5 +116,10 @@ export async function ingestKnowledgeDoc(input: IngestKnowledgeDocInput): Promis
     return saved;
   });
 
-  return { docId: doc.id, skipped: false, chunkCount: pieces.length };
+  return {
+    docId: doc.id,
+    skipped: false,
+    backfilled: Boolean(existing && existing.contentHash === contentHash && needsEmbeddingBackfill && !input.force),
+    chunkCount: pieces.length,
+  };
 }

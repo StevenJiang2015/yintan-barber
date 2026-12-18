@@ -53,10 +53,16 @@ function walkMarkdownFiles(dir: string): string[] {
   return out.sort();
 }
 
-async function syncKnowledgeDocs() {
+export function parseKbSyncArgs(argv: readonly string[]): { force: boolean } {
+  const force = argv.some((arg) => arg === "--force" || arg === "-f");
+  return { force };
+}
+
+async function syncKnowledgeDocs(opts: { force?: boolean } = {}) {
   const root = path.resolve(process.cwd(), "knowledge");
   const files = walkMarkdownFiles(root);
   let synced = 0;
+  let backfilled = 0;
   let skipped = 0;
   let chunks = 0;
 
@@ -77,16 +83,20 @@ async function syncKnowledgeDocs() {
       category: meta.category ?? "guide",
       tags: meta.tags ?? [],
       content: body,
+      force: opts.force,
     });
     if (res.skipped) skipped++;
+    else if (res.backfilled) backfilled++;
     else synced++;
     chunks += res.chunkCount;
   }
 
-  console.log(`📚 知识库同步完成：更新 ${synced} 篇、跳过未变 ${skipped} 篇、总切片 ${chunks} 条（LLM=${isLlmEnabled() ? "dashscope" : "mock-lexical"}）`);
+  console.log(
+    `📚 知识库同步完成：更新 ${synced} 篇、空向量补算 ${backfilled} 篇、跳过未变 ${skipped} 篇、总切片 ${chunks} 条（force=${Boolean(opts.force)}, LLM=${isLlmEnabled() ? "dashscope" : "mock-lexical"}）`,
+  );
 }
 
-async function syncPropertyEmbeddings() {
+async function syncPropertyEmbeddings(opts: { force?: boolean } = {}) {
   if (!isLlmEnabled()) {
     console.log("ℹ️  当前为 mock 模式，跳过 Property.descriptionEmbedding 在线向量化（检索自动使用 Bigram 重排）");
     return;
@@ -100,20 +110,29 @@ async function syncPropertyEmbeddings() {
     },
   });
   if (!props.length) return;
+
+  const emptyBefore = props.filter((p) => p.descriptionEmbedding.length === 0).length;
   const texts = props.map(buildPropertySearchText);
   const vectors = await embedTexts(texts);
+  let updated = 0;
   for (let i = 0; i < props.length; i++) {
+    const vec = vectors[i];
+    if (!vec?.length) continue;
     await db.property.update({
       where: { id: props[i].id },
-      data: { descriptionEmbedding: vectors[i] ?? [] },
+      data: { descriptionEmbedding: vec },
     });
+    updated++;
   }
-  console.log(`🏠 已刷新 ${props.length} 套房源的纯语义向量（融合视频 caption，不含价格与档期）`);
+  console.log(
+    `🏠 已刷新 ${updated} 套房源的纯语义向量（其中空向量补算 ${emptyBefore} 套，force=${Boolean(opts.force)}，融合视频 caption/aiSummary，不含价格与档期）`,
+  );
 }
 
 async function main() {
-  await syncKnowledgeDocs();
-  await syncPropertyEmbeddings();
+  const opts = parseKbSyncArgs(process.argv.slice(2));
+  await syncKnowledgeDocs(opts);
+  await syncPropertyEmbeddings(opts);
 }
 
 const isDirectRun = process.argv[1]?.endsWith("kb-sync.ts");

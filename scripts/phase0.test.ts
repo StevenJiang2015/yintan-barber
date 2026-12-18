@@ -477,7 +477,57 @@ test("PostgreSQL 集成验证：QuotaCounter 原子计数、Conversation.scopeKe
       content: "## 集中供暖\n银滩西区海景花园有市政集中供暖，步行 5 分钟到早市。",
       tags: ["供暖", "早市"],
     });
-    assert.equal(second.skipped, true, "未修改文档应命中 sha256 幂等跳过");
+    assert.equal(second.skipped, true, "mock 模式下未修改文档应命中 sha256 幂等跳过");
+
+    // 切换至可用向量器时：即使 contentHash 未变，旧切片向量为空也必须自动补算
+    let embedCalls = 0;
+    const mockEmbedder = async (texts: readonly string[]) => {
+      embedCalls += 1;
+      return texts.map(() => [0.6, 0.8]);
+    };
+    const backfilled = await ingestKnowledgeDoc({
+      sceneId: "phase0-test",
+      slug,
+      title: "银滩西区过冬攻略",
+      cityId: "yintan",
+      districtId: "west",
+      content: "## 集中供暖\n银滩西区海景花园有市政集中供暖，步行 5 分钟到早市。",
+      tags: ["供暖", "早市"],
+      embedder: mockEmbedder,
+    });
+    assert.equal(backfilled.skipped, false, "旧切片向量为空时必须自动补算");
+    assert.equal(backfilled.backfilled, true);
+    assert.equal(embedCalls, 1);
+
+    // 向量非空且未改内容时应再次命中幂等跳过
+    const afterBackfill = await ingestKnowledgeDoc({
+      sceneId: "phase0-test",
+      slug,
+      title: "银滩西区过冬攻略",
+      cityId: "yintan",
+      districtId: "west",
+      content: "## 集中供暖\n银滩西区海景花园有市政集中供暖，步行 5 分钟到早市。",
+      tags: ["供暖", "早市"],
+      embedder: mockEmbedder,
+    });
+    assert.equal(afterBackfill.skipped, true, "向量已非空且内容未变时应跳过");
+    assert.equal(embedCalls, 1);
+
+    // 传入 force=true 时必须强制重算
+    const forced = await ingestKnowledgeDoc({
+      sceneId: "phase0-test",
+      slug,
+      title: "银滩西区过冬攻略",
+      cityId: "yintan",
+      districtId: "west",
+      content: "## 集中供暖\n银滩西区海景花园有市政集中供暖，步行 5 分钟到早市。",
+      tags: ["供暖", "早市"],
+      force: true,
+      embedder: mockEmbedder,
+    });
+    assert.equal(forced.skipped, false, "force=true 应强制重新切分并生成向量");
+    assert.equal(forced.backfilled, false);
+    assert.equal(embedCalls, 2);
 
     const found = await searchKnowledge("海景花园有集中供暖和早市吗", {
       sceneId: "phase0-test",

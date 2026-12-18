@@ -1,5 +1,10 @@
 export { chineseBigrams, hashContent, splitMarkdown, type MarkdownChunk } from "./chunk";
-export { ingestKnowledgeDoc, type IngestKnowledgeDocInput, type IngestKnowledgeDocResult } from "./ingest";
+export {
+  ingestKnowledgeDoc,
+  type IngestKnowledgeDocInput,
+  type IngestKnowledgeDocResult,
+  type KnowledgeEmbedder,
+} from "./ingest";
 export {
   cosineSimilarity,
   lexicalScore,
