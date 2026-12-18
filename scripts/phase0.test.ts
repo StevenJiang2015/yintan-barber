@@ -7,6 +7,7 @@ process.env.DATABASE_URL ||= "postgresql://postgres:postgres@localhost:54329/yin
 process.env.SESSION_SECRET ||= "test-session-secret-0123456789abcdef";
 process.env.TOKEN_SECRET ||= "test-token-secret-0123456789abcdef01";
 process.env.CRON_SECRET ||= "test-cron-secret";
+process.env.LLM_MODE = "mock";
 
 import { assembleContextMessages } from "../src/core/agent/context";
 import { runSceneLLMWithMeta, runSceneTextWithMeta, type LlmChatClient } from "../src/core/agent/runner";
@@ -15,7 +16,7 @@ import { createFactLedger, FACT_CHECK_NOTICE_TEXT, parseDiscountRate, recordFact
 import type { StreamEvent } from "../src/core/cards";
 import { getConversation, saveSlots } from "../src/core/conversation";
 import { db } from "../src/core/db";
-import { estimateCostMicroCny } from "../src/core/llm";
+import { estimateCostMicroCny, resolveModel } from "../src/core/llm";
 import { imagePresetUrl, videoPosterUrl, videoUrl } from "../src/core/media";
 import { evaluateProviderAccess } from "../src/core/provider";
 import { consumeQuota, purgeExpiredQuotas } from "../src/core/quota";
@@ -326,15 +327,18 @@ test("core/agent/runner v2：draft 顺序 + read 并发、终轮 tool_choice=non
     },
   } as unknown as LlmChatClient;
 
-  await runSceneLLMWithMeta(testScene, { slots: {} }, "conv-up", "试试", () => {}, {
+  const resUpgrade = await runSceneLLMWithMeta(testScene, { slots: {} }, "conv-up", "试试", () => {}, {
     client: upgradeClient,
     messages: [{ role: "user", content: "试试" }],
     modelTier: "fast",
     maxRounds: 4,
   });
-  assert.equal(upgradeModels[0], "qwen-turbo");
-  assert.equal(upgradeModels[1], "qwen-turbo");
-  assert.equal(upgradeModels[2], "qwen-plus", "连续 2 次 Zod 错后应自动升档至主模型");
+  const fastModel = resolveModel("fast");
+  const mainModel = resolveModel("main");
+  assert.equal(upgradeModels[0], fastModel);
+  assert.equal(upgradeModels[1], fastModel);
+  assert.equal(upgradeModels[2], mainModel, "连续 2 次 Zod 错后应自动升档至主模型");
+  assert.equal(resUpgrade.meta.model, mainModel);
 
   // 验证流式半途中断发射 reset 事件并洁净降级
   const dropEvents: StreamEvent[] = [];
