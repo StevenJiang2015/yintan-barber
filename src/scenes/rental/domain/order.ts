@@ -327,6 +327,28 @@ export async function createPropertyOrder(params: {
         if (startAt.getTime() < now.getTime()) {
           throw fail(400, "slot_expired", "该看房时段已过，请重新选择");
         }
+        // 锁定目标带看人行，串行化同顾问同并发看房下单，杜绝双事务同时插 GIST 索引引发死锁（P2034/40P01）
+        const lockedStaff = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "ViewingStaff"
+          WHERE "id" = ${staffId} AND "active" = true
+          FOR UPDATE
+        `;
+        if (!lockedStaff.length) {
+          throw fail(400, "invalid_proposal", "带看顾问状态已变更，请重新选择时段");
+        }
+        const conflict = await tx.propertyOrder.findFirst({
+          where: {
+            kind: "VIEWING",
+            staffId,
+            status: { in: ["PENDING", "CONFIRMED"] },
+            startAt: { lt: endAt },
+            endAt: { gt: startAt },
+          },
+          select: { id: true },
+        });
+        if (conflict) {
+          throw fail(409, "slot_taken", "该看房时段刚刚已被预约，请换一个时段");
+        }
       } else {
         if (!p.checkIn || !p.checkOut) throw fail(400, "invalid_proposal", "租房提案缺少起止日期");
         const rentCfg = parseRentConfig(prop.rentConfig);
