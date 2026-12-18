@@ -193,7 +193,10 @@ test("PostgreSQL 并发防撞与交易闭环：看房双并发409、租房双并
     assert.equal(viewOk.length, 1, "同一带看人同一时段只能成功 1 笔");
     assert.equal(viewFail.length, 1, "并发撞单必须被 GIST 约束拦截");
     const viewErr = (viewFail[0] as PromiseRejectedResult).reason;
-    assert.ok(viewErr instanceof HttpError && viewErr.status === 409);
+    assert.ok(
+      viewErr instanceof HttpError && viewErr.status === 409,
+      `看房并发撞单应返回 409 HttpError，实际: ${viewErr instanceof Error ? `${viewErr.name}: ${viewErr.message}` : String(viewErr)}`,
+    );
     createdOrderIds.push((viewOk[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createPropertyOrder>>>).value.order.id);
 
     // 2. 单套间租房并发防重租 + 同日退房/入住无缝衔接
@@ -212,8 +215,11 @@ test("PostgreSQL 并发防撞与交易闭环：看房双并发409、租房双并
     const stayFail = stayResults.filter((r) => r.status === "rejected");
     assert.equal(stayOk.length, 1);
     assert.equal(stayFail.length, 1);
-    assert.ok((stayFail[0] as PromiseRejectedResult).reason instanceof HttpError);
-    assert.equal(((stayFail[0] as PromiseRejectedResult).reason as HttpError).status, 409);
+    const stayErr = (stayFail[0] as PromiseRejectedResult).reason;
+    assert.ok(
+      stayErr instanceof HttpError && stayErr.status === 409,
+      `租房并发撞单应返回 409 HttpError，实际: ${stayErr instanceof Error ? `${stayErr.name}: ${stayErr.message}` : String(stayErr)}`,
+    );
     const firstStayOrderId = (stayOk[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createPropertyOrder>>>).value.order.id;
     createdOrderIds.push(firstStayOrderId);
 

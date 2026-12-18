@@ -49,26 +49,25 @@ export async function findAvailableUnit(
   if (!units.length) return null;
 
   const unitIds = units.map((u) => u.id);
-  const [busyOrders, busyBlocks] = await Promise.all([
-    tx.propertyOrder.findMany({
-      where: {
-        kind: "STAY",
-        unitId: { in: unitIds },
-        status: { in: [...ACTIVE_STAY_STATUSES] },
-        checkIn: { lt: endDt },
-        checkOut: { gt: startDt },
-      },
-      select: { unitId: true },
-    }),
-    tx.rentalBlock.findMany({
-      where: {
-        unitId: { in: unitIds },
-        startDate: { lt: endDt },
-        endDate: { gt: startDt },
-      },
-      select: { unitId: true },
-    }),
-  ]);
+  // 事务内同一 Prisma tx 复用单条 pg.Client 连接，串行查询可消除 pg concurrent query 警告
+  const busyOrders = await tx.propertyOrder.findMany({
+    where: {
+      kind: "STAY",
+      unitId: { in: unitIds },
+      status: { in: [...ACTIVE_STAY_STATUSES] },
+      checkIn: { lt: endDt },
+      checkOut: { gt: startDt },
+    },
+    select: { unitId: true },
+  });
+  const busyBlocks = await tx.rentalBlock.findMany({
+    where: {
+      unitId: { in: unitIds },
+      startDate: { lt: endDt },
+      endDate: { gt: startDt },
+    },
+    select: { unitId: true },
+  });
 
   const occupiedUnitIds = new Set<string>();
   for (const o of busyOrders) if (o.unitId) occupiedUnitIds.add(o.unitId);

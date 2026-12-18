@@ -1,6 +1,6 @@
 import type { Prisma, User } from "@/generated/prisma/client";
 import { appendEventForUser } from "@/core/conversation";
-import { db } from "@/core/db";
+import { collectErrorText, db } from "@/core/db";
 import { fail } from "@/core/http";
 import { enqueue } from "@/core/jobs";
 import { imagePresetUrl } from "@/core/media";
@@ -289,7 +289,6 @@ export async function createPropertyOrder(params: {
   if (!params.user.phone && (!params.phone || !params.code)) {
     throw fail(400, "phone_required", "首次提交需验证手机号");
   }
-  const boundPhone = params.user.phone || params.phone!;
 
   // 4. 校验房源归属与业务配置一致性
   const prop = await db.property.findUnique({
@@ -394,7 +393,7 @@ export async function createPropertyOrder(params: {
       await enqueue(
         tx,
         `${RENTAL_SCENE_ID}.notify`,
-        { orderId: created.id, event: "order_submitted", phone: boundPhone },
+        { orderId: created.id, event: "order_submitted" },
         now,
       );
       await enqueue(
@@ -409,13 +408,12 @@ export async function createPropertyOrder(params: {
 
     return { order, messages: [eventMsg] };
   } catch (err) {
-    // PostgreSQL GIST 排他约束冲突错误码 23P01 → 明确返回 409
-    const code = (err as { code?: string; cause?: { code?: string } })?.code ?? (err as { cause?: { code?: string } })?.cause?.code;
-    const msg = err instanceof Error ? err.message : "";
-    if (code === "23P01" || msg.includes("property_viewing_no_overlap")) {
+    // PostgreSQL GIST 排他约束冲突错误码 23P01 → 明确返回 409（兼容 Prisma 7 @prisma/adapter-pg 嵌套 DriverAdapterError）
+    const errText = collectErrorText(err);
+    if (errText.includes("property_viewing_no_overlap") || (p.kind === "VIEWING" && errText.includes("23P01"))) {
       throw fail(409, "slot_taken", "该看房时段刚刚已被预约，请换一个时段");
     }
-    if (msg.includes("property_stay_no_overlap")) {
+    if (errText.includes("property_stay_no_overlap") || (p.kind === "STAY" && errText.includes("23P01"))) {
       throw fail(409, "stay_taken", "该租房日期刚刚已被预订，请换个日期或房源");
     }
     throw err;

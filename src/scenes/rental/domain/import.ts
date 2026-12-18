@@ -174,13 +174,11 @@ export async function importRentalBundle(
     let mediaUpserted = 0;
 
     for (const prop of bundle.properties) {
-      const [provider, city, district, community, existing] = await Promise.all([
-        tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true } }),
-        tx.city.findUnique({ where: { id: prop.cityId }, select: { id: true } }),
-        tx.district.findUnique({ where: { id: prop.districtId }, select: { id: true, cityId: true } }),
-        tx.community.findUnique({ where: { id: prop.communityId }, select: { id: true, districtId: true, cityId: true } }),
-        tx.property.findUnique({ where: { id: prop.id }, select: { id: true, providerId: true } }),
-      ]);
+      const provider = await tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true } });
+      const city = await tx.city.findUnique({ where: { id: prop.cityId }, select: { id: true } });
+      const district = await tx.district.findUnique({ where: { id: prop.districtId }, select: { id: true, cityId: true } });
+      const community = await tx.community.findUnique({ where: { id: prop.communityId }, select: { id: true, districtId: true, cityId: true } });
+      const existing = await tx.property.findUnique({ where: { id: prop.id }, select: { id: true, providerId: true } });
 
       if (!provider || provider.sceneId !== RENTAL_SCENE_ID) {
         throw new Error(`房源 ${prop.id} 的商户不存在或非房产场景: ${prop.providerId}`);
