@@ -20,7 +20,7 @@ export async function deliver(event: string, to: Recipient, msg: TemplateMessage
   }
   if (opts.allChannels && to.wecomWebhook) {
     const hook = to.wecomWebhook;
-    await attempt("wecom", "webhook", event, text, () => postWecom(hook, text), errors);
+    delivered = (await attempt("wecom", "webhook", event, text, () => postWecom(hook, text), errors)) || delivered;
   }
   if (!delivered) {
     // 没有任何可用通道（例如匿名用户未绑定手机）：记录日志，用户仍可在对话页看到状态通知
@@ -46,12 +46,14 @@ async function log(channel: string, target: string, event: string, content: stri
   await db.notifyLog.create({ data: { channel, target, event, content, ok, error } });
 }
 
-async function postWecom(webhook: string, text: string) {
+export async function postWecom(webhook: string, text: string) {
   const res = await fetch(webhook, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ msgtype: "text", text: { content: text } }),
+    signal: AbortSignal.timeout(10_000),
   });
+  if (!res.ok) throw new Error(`企业微信机器人 HTTP ${res.status}`);
   const json = (await res.json()) as { errcode?: number; errmsg?: string };
   if (json.errcode) throw new Error(`企业微信机器人发送失败: ${json.errmsg}`);
 }

@@ -13,6 +13,7 @@ export type RentalOrderAction = "confirm" | "reject" | "cancel" | "check_in" | "
 export type RentalTransitionOpts = {
   note?: string;
   rejectReason?: string;
+  actor?: Actor;
 };
 
 const rentalWorkflowSpec: WorkflowSpec<
@@ -113,8 +114,13 @@ const rentalWorkflowSpec: WorkflowSpec<
       await enqueue(tx, `${RENTAL_SCENE_ID}.auto_complete`, { orderId: updated.id }, nextDay);
     }
 
-    if (action === "confirm" || action === "reject" || action === "cancel") {
-      await enqueue(tx, `${RENTAL_SCENE_ID}.notify`, { orderId: updated.id, event: `order_${action}` }, new Date());
+    if (action === "confirm" || action === "reject" || action === "cancel" || action === "expire") {
+      await enqueue(
+        tx,
+        `${RENTAL_SCENE_ID}.notify`,
+        { orderId: updated.id, event: `order_${action}`, actor: opts.actor },
+        new Date(),
+      );
     }
   },
 };
@@ -129,7 +135,7 @@ export async function transitionPropertyOrder(params: {
   const updated = await runWorkflowTransition(rentalWorkflowSpec, {
     action: params.action,
     actor: params.actor,
-    opts: params.opts ?? {},
+    opts: { ...(params.opts ?? {}), actor: params.actor },
     notFoundMessage: "意向单不存在",
     inTransaction: (fn) => db.$transaction(fn),
     async lockAndLoad(tx) {

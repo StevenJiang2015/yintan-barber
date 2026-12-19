@@ -17,10 +17,12 @@ import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
 import { createRentalBlock } from "../src/scenes/rental/domain/availability";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
 import { discoverProperties } from "../src/scenes/rental/domain/discovery";
+import { buildRentalNotification } from "../src/scenes/rental/domain/notify";
 import { createPropertyOrder, proposeStayOrder, proposeViewingOrder } from "../src/scenes/rental/domain/order";
 import { calculateStayQuote, factsFromQuote } from "../src/scenes/rental/domain/pricing";
 import { getViewingSchedule } from "../src/scenes/rental/domain/viewing";
 import { transitionPropertyOrder } from "../src/scenes/rental/workflow";
+import { parseWechatSceneKey } from "../src/scenes/wechat";
 
 test("pricing.ts + V5a：跨季/节假日按天阶梯算价与输出事实账本零矛盾校验", () => {
   const cfg = parseRentConfig({
@@ -342,3 +344,88 @@ test("PostgreSQL 并发防撞与交易闭环：看房双并发409、租房双并
     await db.user.deleteMany({ where: { id: { in: createdUserIds } } });
   }
 });
+
+test("微信带参二维码路由解析与企微/服务号多通道通知规格构建", () => {
+  assert.deepEqual(parseWechatSceneKey("qrscene_rp:provider-yintan-haian"), {
+    kind: "rental_provider",
+    providerId: "provider-yintan-haian",
+  });
+  assert.deepEqual(parseWechatSceneKey("rp:provider-yintan-haian"), {
+    kind: "rental_provider",
+    providerId: "provider-yintan-haian",
+  });
+  assert.deepEqual(parseWechatSceneKey("rc:yintan"), { kind: "rental_city", cityId: "yintan" });
+  assert.deepEqual(parseWechatSceneKey("qrscene_hc:shop_01"), { kind: "haircut_shop", shopId: "shop_01" });
+  assert.equal(parseWechatSceneKey(""), null);
+  assert.equal(parseWechatSceneKey("qrscene_unknown"), null);
+
+  const sampleOrder = {
+    id: "ord_1",
+    orderNo: "RV261218ABCD",
+    kind: "VIEWING" as const,
+    intent: "SALE" as const,
+    viewingMode: "IN_PERSON" as const,
+    startAt: new Date("2026-12-20T02:00:00.000Z"),
+    checkIn: null,
+    checkOut: null,
+    guests: 2,
+    estPriceCents: null,
+    remark: "带老人看采光",
+    rejectReason: null,
+    scopeKey: "provider:provider-yintan-haian",
+    providerId: "provider-yintan-haian",
+    user: { openid: "wx_user_1", phone: "13800138000" },
+    property: { title: "海景花园南北两居", community: { name: "海景花园" } },
+    provider: {
+      name: "银滩海岸置业",
+      phone: "13911112222",
+      wecomWebhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo",
+      members: [
+        { openid: "wx_staff_1", role: "STAFF" as const },
+        { openid: "wx_owner_1", role: "OWNER" as const },
+      ],
+    },
+  };
+
+  const submitted = buildRentalNotification(
+    "order_submitted",
+    sampleOrder,
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    "138****8000",
+  );
+  assert.equal(submitted.allChannels, true);
+  assert.equal(submitted.to.openid, "wx_owner_1");
+  assert.equal(submitted.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.ok(submitted.message.detail.includes("138****8000"));
+  assert.equal(submitted.message.url, "https://yintan.example.com/rental?m=ord_1&t=sig");
+
+  const confirmed = buildRentalNotification(
+    "order_confirm",
+    sampleOrder,
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    "138****8000",
+  );
+  assert.equal(confirmed.to.openid, "wx_user_1");
+  assert.equal(confirmed.message.url, "https://yintan.example.com/rental?p=provider-yintan-haian");
+
+  const userCanceled = buildRentalNotification(
+    "order_cancel",
+    sampleOrder,
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    "138****8000",
+    "user",
+  );
+  assert.equal(userCanceled.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.equal(userCanceled.allChannels, true);
+
+  const merchantCanceled = buildRentalNotification(
+    "order_cancel",
+    sampleOrder,
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    "138****8000",
+    "merchant",
+  );
+  assert.equal(merchantCanceled.to.openid, "wx_user_1");
+  assert.equal(merchantCanceled.allChannels, undefined);
+});
+

@@ -1,6 +1,7 @@
 import { db } from "@/core/db";
 import type { JobHandlerMap } from "@/core/jobs";
 import { transitionPropertyOrder } from "../workflow";
+import { notifyRentalOrder } from "./notify";
 
 export const RENTAL_JOBS = ["notify", "expire_order", "auto_complete"] as const;
 
@@ -8,26 +9,10 @@ export const RENTAL_JOBS = ["notify", "expire_order", "auto_complete"] as const;
 export const rentalJobHandlers: JobHandlerMap = {
   async notify(payload) {
     const orderId = String(payload.orderId ?? "");
-    const event = String(payload.event ?? "update");
-    if (!orderId) return;
-    const order = await db.propertyOrder.findUnique({
-      where: { id: orderId },
-      include: {
-        provider: { select: { name: true, phone: true } },
-        property: { select: { title: true } },
-      },
-    });
-    if (!order) return;
-
-    await db.notifyLog.create({
-      data: {
-        channel: "log",
-        target: order.provider.phone || order.providerId,
-        event: `rental.${event}`,
-        content: `[${order.provider.name}] 意向单 #${order.orderNo}（${order.property.title}）触发事件 ${event}`,
-        ok: true,
-      },
-    });
+    const event = String(payload.event ?? "");
+    const actor = typeof payload.actor === "string" ? payload.actor : undefined;
+    if (!orderId || !event) return;
+    await notifyRentalOrder(event, orderId, actor);
   },
 
   async expire_order(payload) {
