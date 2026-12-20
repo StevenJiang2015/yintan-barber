@@ -11,25 +11,46 @@ export type QuotaResult = {
 
 /**
  * 基于 PostgreSQL QuotaCounter 的跨 Serverless 实例原子计数。
- * 单条 INSERT ... ON CONFLICT DO UPDATE 完成「过期重置 + 原子自增」。
+ * 单条 INSERT ... ON CONFLICT DO UPDATE 完成「过期重置 + 原子自增」；amount 用于按量计费（如视频 MB）。
  */
-export async function consumeQuota(key: string, limit: number, windowMs: number): Promise<QuotaResult> {
+export async function consumeQuota(key: string, limit: number, windowMs: number, amount = 1): Promise<QuotaResult> {
   if (limit <= 0) return { allowed: true, count: 0, remaining: Number.POSITIVE_INFINITY };
+  const inc = Math.max(1, Math.ceil(amount));
   const expiresAt = new Date(Date.now() + windowMs);
   const rows = await db.$queryRaw<{ count: number }[]>`
     INSERT INTO "QuotaCounter" ("key", "count", "expiresAt")
-    VALUES (${key}, 1, ${expiresAt})
+    VALUES (${key}, ${inc}, ${expiresAt})
     ON CONFLICT ("key") DO UPDATE SET
-      "count" = CASE WHEN "QuotaCounter"."expiresAt" <= NOW() THEN 1 ELSE "QuotaCounter"."count" + 1 END,
+      "count" = CASE WHEN "QuotaCounter"."expiresAt" <= NOW() THEN ${inc} ELSE "QuotaCounter"."count" + ${inc} END,
       "expiresAt" = CASE WHEN "QuotaCounter"."expiresAt" <= NOW() THEN ${expiresAt} ELSE "QuotaCounter"."expiresAt" END
     RETURNING "count"
   `;
-  const count = Number(rows[0]?.count ?? 1);
+  const count = Number(rows[0]?.count ?? inc);
   return {
     allowed: count <= limit,
     count,
     remaining: Math.max(0, limit - count),
   };
+}
+
+/** 回退一次未生效的扣减（如超额拒绝时把本次估算量退回，保持计量与实际放行一致） */
+export async function refundQuota(key: string, amount = 1): Promise<void> {
+  const dec = Math.max(1, Math.ceil(amount));
+  await db.$executeRaw`
+    UPDATE "QuotaCounter" SET "count" = GREATEST(0, "count" - ${dec})
+    WHERE "key" = ${key} AND "expiresAt" > NOW()
+  `;
+}
+
+/** 删除计数桶（如撤销去重标记） */
+export async function clearQuota(key: string): Promise<void> {
+  await db.quotaCounter.deleteMany({ where: { key } });
+}
+
+/** 只读当前计数（过期视为 0） */
+export async function peekQuota(key: string): Promise<number> {
+  const row = await db.quotaCounter.findUnique({ where: { key } });
+  return row && row.expiresAt.getTime() > Date.now() ? row.count : 0;
 }
 
 /** 跨实例速率限制：超限时直接抛出 429 */

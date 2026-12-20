@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/core/db";
-import { fail, handle } from "@/core/http";
+import { clientIp, fail, handle } from "@/core/http";
 import { assertProviderAccess, writeAuditLog } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { deleteRentalBlock } from "@/scenes/rental/domain/availability";
@@ -17,7 +17,7 @@ export const DELETE = handle(async (req: Request, context: { params: Promise<{ i
   });
   if (!existing) throw fail(404, "not_found", "未找到该锁档记录");
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? null;
+  const ip = clientIp(req);
   await assertProviderAccess({
     providerId: existing.providerId,
     userId: user.id,

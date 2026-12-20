@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/core/db";
 import { env } from "@/core/env";
-import { fail, handle } from "@/core/http";
+import { clientIp, fail, handle } from "@/core/http";
 import { assertProviderAccess, writeAuditLog } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { verifyRentalMerchantLink } from "@/scenes/rental/domain/tokens";
@@ -30,7 +30,7 @@ export const POST = handle(async (req: Request, context: { params: Promise<{ id:
   });
   if (!order) throw fail(404, "not_found", "意向单不存在");
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? null;
+  const ip = clientIp(req);
   const sig = await verifyRentalMerchantLink(token);
   const sigOk = Boolean(sig && sig.oid === order.id && sig.providerId === order.providerId);
 

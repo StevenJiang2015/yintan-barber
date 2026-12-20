@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/core/env";
+import { runPlanReminders } from "@/core/plan-reminder";
 import { purgeExpiredQuotas } from "@/core/quota";
+import { runVideoReconcile } from "@/core/video-reconcile";
 import { runDueJobs } from "@/scenes";
 
 // 每分钟由外部触发：Vercel Hobby 用 cron-job.org（Header: Authorization: Bearer <CRON_SECRET>）；
@@ -10,8 +12,13 @@ async function tick(req: NextRequest) {
   const key = req.nextUrl.searchParams.get("key");
   const secret = env().CRON_SECRET;
   if (auth !== `Bearer ${secret}` && key !== secret) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const [result, purgedQuotas] = await Promise.all([runDueJobs(50), purgeExpiredQuotas()]);
-  return NextResponse.json({ ok: true, ...result, purgedQuotas, at: new Date().toISOString() });
+  const [result, purgedQuotas, planReminders, videoReconcile] = await Promise.all([
+    runDueJobs(50),
+    purgeExpiredQuotas(),
+    runPlanReminders(),
+    runVideoReconcile(),
+  ]);
+  return NextResponse.json({ ok: true, ...result, purgedQuotas, planReminders, videoReconcile, at: new Date().toISOString() });
 }
 
 export const GET = tick;

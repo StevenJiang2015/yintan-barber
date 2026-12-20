@@ -21,6 +21,8 @@ const schema = z.object({
   WECHAT_APPID: z.string().default(""),
   WECHAT_SECRET: z.string().default(""),
   WECHAT_TOKEN: z.string().default(""),
+  /** 公众号「安全模式」EncodingAESKey（43 位）；配置后回调强制要求 encrypt_type=aes */
+  WECHAT_AES_KEY: z.string().default(""),
   WECHAT_TPL_GENERIC: z.string().default(""),
 
   SMS_MODE: z.enum(["mock", "aliyun"]).default("mock"),
@@ -32,6 +34,14 @@ const schema = z.object({
 
   IMAGE_BASE_URL: z.string().default(""),
   MEDIA_BASE_URL: z.string().default(""),
+  /** 阿里云 CDN A 型 URL 鉴权主 Key（为空时不签名：仅 DEMO_MODE 下返回原始直链，生产直接降级封面） */
+  MEDIA_CDN_AUTH_KEY: z.string().default(""),
+  /** CDN 控制台配置的鉴权有效时长（秒），用于把单条签名的实际过期时间收敛到按视频时长计算的 TTL */
+  MEDIA_CDN_AUTH_TTL: z.coerce.number().int().min(60).max(31_536_000).default(1800),
+  /** 视频上传码率上限（kbps），用于按时长估算单次播放流量 */
+  VIDEO_MAX_KBPS: z.coerce.number().int().min(200).max(20_000).default(3400),
+  /** 平台运维企微群机器人（视频流量对账告警等） */
+  OPS_WECOM_WEBHOOK: z.string().default(""),
 });
 
 type Env = z.infer<typeof schema> & { demo: boolean; baseUrl: string };

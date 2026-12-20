@@ -23,7 +23,7 @@ export type RentalMediaItem = {
   roomTag: string;
   /** 列表与卡片一律只渲染缩略封面图 */
   posterUrl: string;
-  /** 大图或视频直链（无 CDN 时视频为 null，浮层优雅降级展示封面与解说字幕） */
+  /** 图片为大图地址；视频恒为 null（播放时按次向 /api/rental/media/[id]/play 申请短时效签名地址） */
   url: string | null;
   durationSec?: number;
   caption?: string;

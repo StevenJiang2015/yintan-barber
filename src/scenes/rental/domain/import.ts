@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/core/db";
+import { env } from "@/core/env";
 import { embedTexts, isLlmEnabled } from "@/core/llm";
+import { evaluateCapacity, lockEntitlement, type Entitlement } from "@/core/plan";
 import { RENTAL_SCENE_ID } from "../cards";
 import { rentConfigSchema, saleConfigSchema } from "./config";
 import { DEFAULT_CITY_ID } from "./discovery";
@@ -90,6 +92,43 @@ export type RentalImportResult = {
 
 type Tx = Prisma.TransactionClient | typeof db;
 
+/** 导入导致在架房源超出套餐额度（或套餐已过期）时抛出，整批事务回滚 */
+export class PlanLimitError extends Error {
+  constructor(
+    readonly providerId: string,
+    readonly code: "plan_lapsed" | "plan_limit",
+    message: string,
+  ) {
+    super(`商户 ${providerId}：${message}`);
+    this.name = "PlanLimitError";
+  }
+}
+
+/** 生产环境视频只接受本商户私有前缀的 OSS key 的前缀 */
+export function providerVideoPrefix(providerId: string): string {
+  return `providers/${providerId}/videos/`;
+}
+
+/**
+ * 视频入口收敛：非 DEMO_MODE 下 VIDEO 的 storageKey 必须为 `providers/{providerId}/videos/` 前缀的 OSS key，
+ * 且不允许 hlsUrl 外链（外链会绕过 CDN 签名与按商户计量）。
+ */
+export function assertVideoStorageKeys(
+  providerId: string,
+  media: ReadonlyArray<{ type: "IMAGE" | "VIDEO"; storageKey: string; hlsUrl?: string | null }>,
+  demo = env().demo,
+): void {
+  if (demo) return;
+  const prefix = providerVideoPrefix(providerId);
+  for (const m of media) {
+    if (m.type !== "VIDEO") continue;
+    if (m.hlsUrl) throw new Error(`视频不支持外链 hlsUrl（会绕过流量计量）：${m.hlsUrl}`);
+    if (!m.storageKey.startsWith(prefix) || m.storageKey.includes("..")) {
+      throw new Error(`视频 storageKey 必须以 ${prefix} 开头（当前：${m.storageKey}）`);
+    }
+  }
+}
+
 /** 事务内同步房源 hasVideo 与 primaryVideoDurationSec（仅统计 APPROVED 的首条视频） */
 export async function refreshPropertyMediaFlags(tx: Tx, propertyId: string): Promise<{
   hasVideo: boolean;
@@ -173,7 +212,18 @@ export async function importRentalBundle(
     let unitsUpserted = 0;
     let mediaUpserted = 0;
 
+    // 套餐在架房源额度：按 providerId 排序加行锁（避免死锁），记录导入前在架数，导入后只拦「净新增」
+    const capacity = new Map<string, { ent: Entitlement; before: number }>();
+    for (const providerId of [...new Set(bundle.properties.map((p) => p.providerId))].sort()) {
+      const exists = await tx.provider.findUnique({ where: { id: providerId }, select: { id: true } });
+      if (!exists) continue; // 不存在的商户由下方逐条校验给出明确错误
+      const ent = await lockEntitlement(tx, providerId);
+      const before = await tx.property.count({ where: { providerId, active: true } });
+      capacity.set(providerId, { ent, before });
+    }
+
     for (const prop of bundle.properties) {
+      assertVideoStorageKeys(prop.providerId, prop.media ?? []);
       const provider = await tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true } });
       const city = await tx.city.findUnique({ where: { id: prop.cityId }, select: { id: true } });
       const district = await tx.district.findUnique({ where: { id: prop.districtId }, select: { id: true, cityId: true } });
@@ -312,6 +362,12 @@ export async function importRentalBundle(
       }
 
       await refreshPropertyMediaFlags(tx, prop.id);
+    }
+
+    for (const [providerId, { ent, before }] of capacity) {
+      const after = await tx.property.count({ where: { providerId, active: true } });
+      const d = evaluateCapacity(ent, "activeProperties", before, after - before);
+      if (!d.ok) throw new PlanLimitError(providerId, d.code, d.message);
     }
 
     return { propertyIds, unitsUpserted, mediaUpserted };

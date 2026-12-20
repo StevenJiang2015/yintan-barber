@@ -1,7 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { env } from "./env";
+import { checkRateLimit } from "./quota";
 
 export const SESSION_COOKIE = "yb_sid";
 const MAX_AGE = 60 * 60 * 24 * 30;
@@ -39,10 +40,16 @@ export async function getSessionUser() {
   return db.user.findUnique({ where: { id: uid } });
 }
 
+/** 每个 IP 每小时最多创建的匿名用户数（防止「换号」绕过单用户 AI 日配额与聊天限流） */
+export const ANON_USERS_PER_IP_HOUR = 20;
+
 /** 取当前用户；没有会话时创建匿名用户（非微信环境 / 未开启微信） */
 export async function getOrCreateUser() {
   const existing = await getSessionUser();
   if (existing) return existing;
+  // 只信任反向代理覆盖写入的 X-Real-IP；本地开发无该头时不限流（避免共享桶误伤）
+  const ip = (await headers()).get("x-real-ip")?.trim();
+  if (ip) await checkRateLimit(`anon:ip:${ip.slice(0, 64)}`, ANON_USERS_PER_IP_HOUR, 3600_000);
   const user = await db.user.create({ data: {} });
   await setSession(user.id);
   return user;

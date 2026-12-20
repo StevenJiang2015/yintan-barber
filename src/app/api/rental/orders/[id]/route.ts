@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/core/db";
 import { env } from "@/core/env";
-import { fail, handle } from "@/core/http";
+import { clientIp, fail, handle } from "@/core/http";
 import { assertProviderAccess } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { orderFullInclude, toRentalOrderView } from "@/scenes/rental/domain/order";
@@ -41,7 +41,7 @@ export const GET = handle(async (req: NextRequest, context: { params: Promise<{ 
     targetType: "PropertyOrder",
     targetId: order.id,
     action: "order.view",
-    ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
+    ip: clientIp(req),
   });
 
   return NextResponse.json({ role: "merchant", order: toRentalOrderView(order, { forMerchant: true }) });

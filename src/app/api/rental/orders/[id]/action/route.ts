@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { db } from "@/core/db";
 import { env } from "@/core/env";
-import { fail, handle, parseBody } from "@/core/http";
+import { clientIp, fail, handle, parseBody } from "@/core/http";
 import { assertProviderAccess } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { runDueJobs } from "@/scenes";
@@ -42,7 +42,7 @@ export const POST = handle(async (req: Request, context: { params: Promise<{ id:
         targetType: "PropertyOrder",
         targetId: order.id,
         action: `order.${input.action}`,
-        ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
+        ip: clientIp(req),
       });
     }
     actor = "merchant";

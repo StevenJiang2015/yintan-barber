@@ -3,10 +3,11 @@ import type { ToolFacts } from "@/core/agent/tool";
 import { createFactLedger, FACT_CHECK_NOTICE_TEXT, recordFacts, verifyTurnFacts } from "@/core/agent/verify";
 import type { KnowledgeSourcesCardData } from "@/core/cards";
 import { getLlmClient, isLlmEnabled, resolveModel, type TokenUsage } from "@/core/llm";
-import { checkDailyAiQuota } from "@/core/quota";
+import { loadEntitlement } from "@/core/plan";
+import { checkDailyAiQuota, consumeQuota } from "@/core/quota";
 import { searchKnowledge } from "@/core/rag";
 import type { TurnTraceMeta } from "@/core/scene";
-import { fmtPrice } from "@/core/time";
+import { fmtPrice, todaySh } from "@/core/time";
 import {
   RENTAL_SCENE_ID,
   type PropertySummary,
@@ -14,6 +15,15 @@ import {
   type RentalSlots,
 } from "../cards";
 import { comparePropertiesByIds } from "./discovery";
+
+/** 私域态按商户套餐 aiCompareDay 扣减每日 AI 对比额度；聚合态（无商户）直接放行 */
+async function consumeProviderAiCompare(providerId: string | undefined): Promise<boolean> {
+  if (!providerId) return true;
+  const ent = await loadEntitlement(providerId);
+  if (!ent || ent.state === "LAPSED") return false;
+  const res = await consumeQuota(`ai:compare:${todaySh()}:p:${providerId}`, ent.limits.aiCompareDay, 25 * 3600 * 1000);
+  return res.allowed;
+}
 
 const COMPARE_SYSTEM_PROMPT = `你是乳山银滩的资深找房与旅居顾问。用户刚在房源库里手动勾选了 2–3 套房源，请你直接基于给定 JSON 事实与小区资料做精简对比总结：
 1. 输出 2–4 句简洁中文，直接给出核心差异与选购/选租建议（不重复罗列卡片里已有的冗长参数表）。
@@ -189,9 +199,11 @@ export async function summarizeSelectedComparison(opts: {
     };
   }
 
-  const quotaAllowed = opts.consumeAiQuota
+  const userQuotaAllowed = opts.consumeAiQuota
     ? await opts.consumeAiQuota()
     : (await checkDailyAiQuota(opts.userId, RENTAL_SCENE_ID)).allowed;
+  // 私域态额外按商户套餐的每日 AI 对比额度计量（防止换号刷商户成本）；LAPSED 直接走确定性对比
+  const quotaAllowed = userQuotaAllowed && (await consumeProviderAiCompare(opts.scopeProviderId));
 
   if (!quotaAllowed) {
     opts.onDelta?.(fallbackText);

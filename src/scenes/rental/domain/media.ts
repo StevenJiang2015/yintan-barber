@@ -1,4 +1,4 @@
-import { imagePresetUrl, videoPosterUrl, videoUrl } from "@/core/media";
+import { imagePresetUrl, videoPosterUrl } from "@/core/media";
 import type { RentalMediaItem } from "../cards";
 
 export type RawPropertyMedia = {
@@ -22,7 +22,8 @@ export function toRentalMediaItems(rows: readonly RawPropertyMedia[], fallbackCo
         type: "VIDEO",
         roomTag: m.roomTag,
         posterUrl: videoPosterUrl(m.posterKey, fallbackCoverKey, m.caption ?? undefined, "detail"),
-        url: m.hlsUrl || videoUrl(m.storageKey),
+        // 视频地址不再随卡片下发（避免进入对话历史被复制传播），播放时由 POST /api/rental/media/[id]/play 按次签发
+        url: null,
         durationSec: m.durationSec ?? undefined,
         caption: m.caption ?? undefined,
       };

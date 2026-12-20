@@ -334,6 +334,8 @@ npm run cron:local
 | `npm run cron:local` | 本地模拟每分钟定时任务 |
 | `npm run merchant:link` | 生成店主绑定链接（7 天有效） |
 | `npm run test:scene` | 单元测试：工具定义、场景插件、状态机引擎、场景注册表与任务前缀、令牌、时间解析 |
+| `npm run test:plan` | 套餐额度、视频签名播放与计量、外链收敛、微信安全模式加解密、对账（需本地数据库已 `db:seed:rental`） |
+| `npm test` | 依次运行全部测试套件（CI 同） |
 | `npm run smoke` | 端到端冒烟测试（只能在本地数据库运行） |
 
 ## 环境变量
@@ -346,6 +348,7 @@ npm run cron:local
 | `WECHAT_MODE` | `off` / `test` / `prod` | 测试号或正式服务号，需要填写 `WECHAT_APPID`、`WECHAT_SECRET`、`WECHAT_TOKEN`、`WECHAT_TPL_GENERIC` |
 | `SMS_MODE` | `mock` / `aliyun` | `mock` 模式下验证码固定为 `123456`，通知只写日志。`aliyun` 模式尚未接入，见架构文档第 7 节 |
 | `DEMO_MODE` | `true` / `false` | 开启后，可使用“快进”功能，商家链接只校验签名。正式上线前必须关闭 |
+| `MEDIA_CDN_AUTH_KEY` 等 | 视频 CDN 签名与流量护栏，详见 [docs/PLAN_AND_QUOTA.md](docs/PLAN_AND_QUOTA.md) 与 [docs/VIDEO_CDN_GUARDRAILS.md](docs/VIDEO_CDN_GUARDRAILS.md) |
 | `IMAGE_BASE_URL` | OSS Bucket 地址 | 留空时：`imageKeys` 里的完整 http(s) 地址直接使用（演示用 Unsplash 图），其余 key 用内置占位图 |
 
 ## 部署

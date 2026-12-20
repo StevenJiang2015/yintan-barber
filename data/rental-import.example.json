@@ -58,7 +58,7 @@
         {
           "type": "VIDEO",
           "roomTag": "living",
-          "storageKey": "rental/videos/demo-walkthrough.mp4",
+          "storageKey": "providers/provider-yintan-haian/videos/demo-walkthrough.mp4",
           "posterKey": "rental/posters/hj-2b-warm.svg",
           "durationSec": 45,
           "caption": "一镜到底实拍：南北通透客厅、市政暖气片实景、南阳台洗烘一体机与燃气明厨",

@@ -256,6 +256,13 @@ enum ProviderMemberRole {
   STAFF
 }
 
+/// 商户年费套餐档位（默认额度见 src/core/plan.ts 的 PLAN_LIMITS）
+enum ProviderPlan {
+  BASIC
+  STANDARD
+  TEAM
+}
+
 /// 跨场景统一商户主体
 model Provider {
   id           String           @id @default(cuid())
@@ -267,6 +274,12 @@ model Provider {
   wecomWebhook String?
   status       String           @default("ACTIVE") // ACTIVE | SUSPENDED
   config       Json             @default("{}")
+  /// 年费套餐档位
+  plan          ProviderPlan    @default(BASIC)
+  /// 套餐到期时间（null = 试用/内部商户，按当前档位长期有效）
+  planExpiresAt DateTime?       @db.Timestamptz(3)
+  /// 个别加购/赠送额度覆盖，如 {"activeProperties":40,"videoMbMonth":40960}
+  planOverrides Json            @default("{}")
   createdAt    DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
   members        ProviderMember[]
@@ -277,6 +290,7 @@ model Provider {
   propertyOrders PropertyOrder[]
 
   @@index([sceneId, cityId, status])
+  @@index([planExpiresAt])
 }
 
 /// 商户成员与角色（支持店长 OWNER + 员工 STAFF 多对多权限）

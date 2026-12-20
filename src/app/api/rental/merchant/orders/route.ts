@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/core/db";
-import { fail, handle } from "@/core/http";
+import { clientIp, fail, handle } from "@/core/http";
 import { assertProviderAccess, listUserProviders } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { RENTAL_SCENE_ID, type ManagedProviderSummary, type RentalOrderView } from "@/scenes/rental/cards";
@@ -19,7 +19,7 @@ export const GET = handle(async (req: NextRequest) => {
   }));
 
   const requestedProviderId = req.nextUrl.searchParams.get("providerId")?.trim() || undefined;
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? null;
+  const ip = clientIp(req);
 
   let targetProviderIds: string[];
   if (requestedProviderId) {

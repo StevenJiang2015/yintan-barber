@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/core/db";
-import { fail, handle, parseBody } from "@/core/http";
+import { clientIp, fail, handle, parseBody } from "@/core/http";
 import { writeAuditLog } from "@/core/provider";
 import { getOrCreateUser } from "@/core/session";
 import { RENTAL_SCENE_ID } from "@/scenes/rental/cards";
@@ -45,7 +45,7 @@ export const POST = handle(async (req: Request) => {
     targetId: member.id,
     result: "allow",
     diff: { role: payload.role, userId: user.id },
-    ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
+    ip: clientIp(req),
   });
 
   return NextResponse.json({

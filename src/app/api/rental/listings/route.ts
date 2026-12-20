@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { handle } from "@/core/http";
+import { clientIp, handle } from "@/core/http";
+import { checkRateLimit } from "@/core/quota";
 import { resolveRentalScope } from "@/scenes/rental";
 import { DEFAULT_CITY_ID, queryRentalListings } from "@/scenes/rental/domain/discovery";
 
 /** 确定性 0-Token 房源库筛选接口（强绑 city / p 私域隔离） */
 export const GET = handle(async (req: NextRequest) => {
+  await checkRateLimit(`listings:ip:${clientIp(req)}`, 60, 60_000);
   const sp = req.nextUrl.searchParams;
   const scope = resolveRentalScope({
     city: sp.get("city") ?? undefined,

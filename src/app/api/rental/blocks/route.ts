@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { fail, handle, parseBody } from "@/core/http";
+import { clientIp, fail, handle, parseBody } from "@/core/http";
 import { assertProviderAccess, writeAuditLog } from "@/core/provider";
 import { getSessionUser } from "@/core/session";
 import { createRentalBlock, listRentalBlocks } from "@/scenes/rental/domain/availability";
@@ -28,7 +28,7 @@ export const GET = handle(async (req: NextRequest) => {
     targetType: "Provider",
     targetId: providerId,
     action: "block.list",
-    ip: req.headers.get("x-forwarded-for")?.split(",")[0] ?? null,
+    ip: clientIp(req),
   });
 
   const data = await listRentalBlocks(providerId);
@@ -41,7 +41,7 @@ export const POST = handle(async (req: Request) => {
   if (!user) throw fail(401, "no_session", "请先刷新页面建立会话");
 
   const input = await parseBody(req, createBlockSchema);
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? null;
+  const ip = clientIp(req);
 
   await assertProviderAccess({
     providerId: input.providerId,

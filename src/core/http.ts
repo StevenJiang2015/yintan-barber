@@ -12,6 +12,15 @@ export function fail(status: number, code: string, message: string) {
   return new HttpError(status, code, message);
 }
 
+/**
+ * 可信客户端 IP：只读反向代理覆盖写入的 X-Real-IP（nginx `proxy_set_header X-Real-IP $remote_addr`，Vercel 平台同样注入）。
+ * 绝不读 X-Forwarded-For 首段——nginx 的 $proxy_add_x_forwarded_for 会保留客户端自填值，可被伪造绕过限流。
+ */
+export function clientIp(req: Request): string {
+  const ip = req.headers.get("x-real-ip")?.trim();
+  return ip && ip.length <= 64 ? ip : "local";
+}
+
 export async function parseBody<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
   const json = await req.json().catch(() => null);
   const parsed = schema.safeParse(json);
