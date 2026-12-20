@@ -336,3 +336,29 @@ export async function deleteRentalBlock(providerId: string, blockId: string) {
     reason: row.reason,
   };
 }
+
+/**
+ * 纯函数：把日历里「当天无空房」的日期合并成连续区间，供大模型准确描述其他日期的空房情况。
+ * 每个区间为 "YYYY-MM-DD" 或 "YYYY-MM-DD~YYYY-MM-DD"（含首尾，均为已满的入住日）。
+ */
+export function mergeFullDateRanges(calendar: readonly Pick<StayCalendarDay, "date" | "availableUnits">[]): string[] {
+  const out: string[] = [];
+  let start: string | null = null;
+  let prev = "";
+  const flush = () => {
+    if (start === null) return;
+    out.push(start === prev ? start : `${start}~${prev}`);
+    start = null;
+  };
+  for (const d of calendar) {
+    if (d.availableUnits > 0) {
+      flush();
+      continue;
+    }
+    if (start !== null && addIsoDays(prev, 1) !== d.date) flush();
+    if (start === null) start = d.date;
+    prev = d.date;
+  }
+  flush();
+  return out;
+}

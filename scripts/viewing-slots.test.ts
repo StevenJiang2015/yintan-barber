@@ -8,7 +8,10 @@ process.env.TOKEN_SECRET ||= "test-token-secret-0123456789abcdef01";
 process.env.CRON_SECRET ||= "test-cron-secret";
 
 import { db } from "../src/core/db";
-import { getViewingSchedule, isViewingSlotInGrid } from "../src/scenes/rental/domain/viewing";
+import { mergeFullDateRanges } from "../src/scenes/rental/domain/availability";
+import { getViewingSchedule, isViewingSlotInGrid, summarizeDaySlots } from "../src/scenes/rental/domain/viewing";
+import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
+import { checkViewingSlotsTool } from "../src/scenes/rental/tools";
 import { groupSlotsByPeriod } from "../src/scenes/rental/ui/PickerCards";
 
 const mk = (times: string[]) => times.map((time) => ({ time, available: true }));
@@ -54,6 +57,74 @@ test("isViewingSlotInGrid：营业时间外、非半点、留不足 45 分钟、
   assert.equal(isViewingSlotInGrid(hours, monday, "10:15"), false, "不对齐 30 分钟步长");
   assert.equal(isViewingSlotInGrid(hours, sunday, "10:00"), false);
   assert.equal(isViewingSlotInGrid("bad", monday, "17:00"), true, "无效营业时间配置回退到默认 09:00–18:00");
+});
+
+const slot = (time: string, available: boolean) => ({ time, available });
+
+test("summarizeDaySlots：把一天压缩成连续可约区间 + 不可约清单（还原「被占用后有缺口」的场景）", () => {
+  // 复现：明天 09:00–16:00 可约，16:30 与 17:00 因已有 17:00 预约不可约
+  const times = Array.from({ length: 17 }, (_, i) => {
+    const m = 9 * 60 + i * 30;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  });
+  const day = times.map((t) => slot(t, t <= "16:00"));
+  assert.deepEqual(summarizeDaySlots(day), {
+    freeCount: 15,
+    totalSlots: 17,
+    freeRanges: ["09:00–16:00"],
+    unavailableTimes: ["16:30", "17:00"],
+  });
+  // 中间有缺口：拆成两段；孤立的一格只写单个时间
+  assert.deepEqual(summarizeDaySlots([slot("09:00", true), slot("09:30", true), slot("10:00", false), slot("10:30", true)]).freeRanges, ["09:00–09:30", "10:30"]);
+  assert.deepEqual(summarizeDaySlots([slot("09:00", false)]), { freeCount: 0, totalSlots: 1, freeRanges: [], unavailableTimes: ["09:00"] });
+  assert.deepEqual(summarizeDaySlots([]).freeRanges, []);
+});
+
+test("mergeFullDateRanges：把已满日期合并成连续区间，空房日不计入", () => {
+  const cal = [
+    ["2026-12-21", 1],
+    ["2026-12-22", 0],
+    ["2026-12-23", 0],
+    ["2026-12-24", 2],
+    ["2026-12-25", 0],
+  ].map(([date, availableUnits]) => ({ date: date as string, availableUnits: availableUnits as number }));
+  assert.deepEqual(mergeFullDateRanges(cal), ["2026-12-22~2026-12-23", "2026-12-25"]);
+  assert.deepEqual(mergeFullDateRanges([]), []);
+});
+
+test("checkViewingSlots 工具结果：返回未来 7 天完整摘要，不再有被截断的 sampleTimes", async () => {
+  const user = await db.user.create({ data: {} });
+  try {
+    const ctx = await rentalScene.loadContext(user, {}, resolveRentalScope({ city: "yintan" }));
+    const res = await checkViewingSlotsTool.execute(ctx, { propertyId: "prop-hj-2b-warm", intent: "SALE" });
+    const r = res.result as { days: Array<Record<string, unknown>>; note: string; availableDays?: unknown };
+    assert.equal(r.days.length, 7, "7 天全部返回（含已满的日期）");
+    assert.equal(r.availableDays, undefined);
+    for (const d of r.days) {
+      assert.ok(!("sampleTimes" in d));
+      assert.equal(typeof d.freeCount, "number");
+      assert.ok(Array.isArray(d.freeRanges) && Array.isArray(d.unavailableTimes));
+    }
+    assert.match(r.note, /完整/);
+    const card = res.cards?.[0] as { schedule: Array<{ date: string; slots: { available: boolean }[] }> };
+    // 摘要里的可约数必须与卡片上的网格一致（卡片与文字同源）
+    r.days.forEach((d, i) => assert.equal(d.freeCount, card.schedule[i].slots.filter((s) => s.available).length));
+  } finally {
+    await db.user.delete({ where: { id: user.id } }).catch(() => {});
+  }
+});
+
+test("系统提示词：包含「只能引用 freeRanges / fullDateRanges」的硬规则", async () => {
+  const user = await db.user.create({ data: {} });
+  try {
+    const ctx = await rentalScene.loadContext(user, {}, resolveRentalScope({ city: "yintan" }));
+    const prompt = rentalScene.systemPrompt(ctx);
+    assert.match(prompt, /freeRanges/);
+    assert.match(prompt, /fullDateRanges/);
+    assert.match(prompt, /proposed=true/);
+  } finally {
+    await db.user.delete({ where: { id: user.id } }).catch(() => {});
+  }
 });
 
 test.after(async () => {

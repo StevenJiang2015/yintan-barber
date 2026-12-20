@@ -41,6 +41,48 @@ function fmtMinutes(mins: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** 给大模型的单日时段摘要：完整、紧凑、可直接引用，避免模型把截断样本当成全部 */
+export type DaySlotSummary = {
+  /** 当天可约的时间点个数 / 当天网格总数 */
+  freeCount: number;
+  totalSlots: number;
+  /** 可约的**开始时间**区间（每 30 分钟一格，区间两端都可约），如 ["09:00–16:00"] */
+  freeRanges: string[];
+  /** 网格内不可约的开始时间（已被预约、已过时间或与已有预约重叠） */
+  unavailableTimes: string[];
+};
+
+/** 纯函数：把一天的时间点压缩成连续可约区间 + 不可约清单 */
+export function summarizeDaySlots(slots: readonly { time: string; available: boolean }[]): DaySlotSummary {
+  const freeRanges: string[] = [];
+  let runStart: string | null = null;
+  let prevMin = -1;
+  let prevTime = "";
+  const flush = () => {
+    if (runStart === null) return;
+    freeRanges.push(runStart === prevTime ? runStart : `${runStart}\u2013${prevTime}`);
+    runStart = null;
+  };
+  for (const s of slots) {
+    const m = toMinutes(s.time);
+    if (s.available) {
+      if (runStart !== null && m - prevMin !== SLOT_STEP_MIN) flush();
+      if (runStart === null) runStart = s.time;
+      prevMin = m;
+      prevTime = s.time;
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return {
+    freeCount: slots.filter((s) => s.available).length,
+    totalSlots: slots.length,
+    freeRanges,
+    unavailableTimes: slots.filter((s) => !s.available).map((s) => s.time),
+  };
+}
+
 /**
  * 校验某天某开始时间是否落在顾问可约网格内（开始时间在营业窗内、与开门时间对齐到 30 分钟步长、且留足 45 分钟）。
  * 用于签发确认卡前的服务端复核：禁止通过大模型或伪造请求预约营业时间之外的时段。

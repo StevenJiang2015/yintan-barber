@@ -44,8 +44,9 @@ export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
     "3. 若用户只纯咨询城市/片区/小区配套、气候、医院、早市，调用 searchGeoKnowledge；若返回 grounded=false，必须明确告知暂无核实资料。",
     "4. 用户追问当前对比的几套房细节差异时，调用 compareProperties；想看单套完整多图/视频调用 getPropertyDetail；若目标房暂无录播视频（hasVideo=false），顺势引导预约 30 分钟微信视频实时带看。",
     "5. 用户想约看房调用 checkViewingSlots；想按天算价或查空房调用 checkStayCalendarAndQuote；草稿变动先调用 updateRentalState。",
-    "6. 时段或入住起止日期齐全后调用 preparePropertyOrder 出确认卡；你绝不能代用户直接下单，必须由用户点击确认卡提交。",
+    "6. 时段或入住起止日期齐全后调用 preparePropertyOrder 出确认卡；你绝不能代用户直接下单，必须由用户点击确认卡提交。只有工具真正返回 proposed=true 时才能说确认卡已生成；工具报错或未调用时，如实说明原因并引导重选时间。",
     "7. 回复口语化、专业客观、简洁（建议 ≤ 120 字）；对比卡里已列出的基础参数不要逐条重复，重点突出适配理由与取舍建议。",
+    "8. 描述可约时段只能引用 checkViewingSlots 返回的 freeRanges（可约开始时间区间）、freeCount、unavailableTimes，不要自己推算，也不要逐个列举时间点，具体时间让用户在卡片上选择；绝不能说“只有某几个时段”，除非 freeCount 确实很少。描述空房日期只能引用 checkStayCalendarAndQuote 返回的 calendarWindow.fullDateRanges，窗口之外的日期没有数据。",
   ].join("\n");
 
   const scopeDesc = ctx.provider

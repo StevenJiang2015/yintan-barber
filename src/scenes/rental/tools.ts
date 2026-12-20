@@ -4,12 +4,12 @@ import { db } from "@/core/db";
 import { searchKnowledge } from "@/core/rag";
 import { addDays, fmtPrice, todaySh } from "@/core/time";
 import type { RentalIntent, RentalMessageCard as Card } from "./cards";
-import { findAvailableUnit, getPropertyStayCalendar } from "./domain/availability";
+import { findAvailableUnit, getPropertyStayCalendar, mergeFullDateRanges } from "./domain/availability";
 import { addIsoDays, parseRentConfig } from "./domain/config";
 import { comparePropertiesByIds, discoverProperties, getPropertyDetailById } from "./domain/discovery";
 import { orderFullInclude, proposeStayOrder, proposeViewingOrder, toRentalOrderView } from "./domain/order";
 import { calculateStayQuote, factsFromQuote } from "./domain/pricing";
-import { getViewingSchedule } from "./domain/viewing";
+import { getViewingSchedule, summarizeDaySlots } from "./domain/viewing";
 import type { RentalCtx } from "./prompt";
 
 // 房产场景 9 个工具：严格遵守 ToolKind = "read" | "draft" | "propose"（零写业务库权限）
@@ -305,18 +305,17 @@ export const checkViewingSlotsTool = defineTool({
         staffName: sched.staffName,
         defaultMode: sched.defaultMode,
         occupiedNotice: sched.occupiedNotice,
-        availableDays: sched.schedule
-          .filter((d) => d.status !== "已满")
-          .slice(0, 4)
-          .map((d) => ({
-            date: d.date,
-            label: d.label,
-            occupiedByTenant: d.occupiedByTenant,
-            sampleTimes: d.slots
-              .filter((s) => s.available)
-              .slice(0, 3)
-              .map((s) => s.time),
-          })),
+        // 完整返回未来 7 天（不再截断前 4 天 / 每天前 3 个时间点），并给出可约区间与不可约时间，避免模型把样本当成全部
+        note:
+          "以下为未来 7 天完整可约情况。freeRanges 是可约的「开始时间」区间（每 30 分钟一格，区间两端都可约），unavailableTimes 是网格内不可约的开始时间；" +
+          "网格之外的时间（如营业结束前 45 分钟之后）不提供预约。不要逐个列举时间点，具体时间请用户在卡片上选择。",
+        days: sched.schedule.map((d) => ({
+          date: d.date,
+          label: d.label,
+          status: d.status,
+          occupiedByTenant: d.occupiedByTenant,
+          ...summarizeDaySlots(d.slots),
+        })),
       },
       cards: [
         {
@@ -395,6 +394,13 @@ export const checkStayCalendarAndQuoteTool = defineTool({
         checkOut,
         available,
         unavailableNote,
+        // 未来 45 天日历的完整摘要：按连续日期合并的「已满」区间（退房日不占用），模型只能据此描述其他日期的空房情况
+        calendarWindow: {
+          from: today,
+          days: calendar.length,
+          fullDateRanges: mergeFullDateRanges(calendar),
+          note: "fullDateRanges 之外的日期均有空房；超出该窗口的日期无数据，不要臆测。",
+        },
         quote: quote
           ? {
               days: quote.days,
