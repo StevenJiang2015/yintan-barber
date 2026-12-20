@@ -67,6 +67,9 @@ test("pricing.ts + V5a：跨季/节假日按天阶梯算价与输出事实账本
   assert.equal(verifyTurnFacts("冬季 60 晚特惠只要 ¥3,500，打 5 折！", ledger).ok, false);
 });
 
+// 租房空档断言使用远期入住日：本地 demo 库里日常演示产生的预约/锁档不会落到这个窗口，避免测试依赖库内实时订单
+const FAR_CHECK_IN = addDays(todaySh(), 150);
+
 test("discoverProperties：共享 RAG 联动、视频筛选与 caption 重排、零结果柔性松绑与 V0 私域隔离", async () => {
   const prevMode = process.env.LLM_MODE;
   process.env.LLM_MODE = "mock";
@@ -81,6 +84,7 @@ test("discoverProperties：共享 RAG 联动、视频筛选与 caption 重排、
       hasElevator: true,
       hasCentralHeating: true,
       stayDays: 60,
+      checkIn: FAR_CHECK_IN,
     });
     assert.ok(winter.items.length >= 2);
     assert.ok(winter.ragHits.length >= 1, "应命中共享银滩供暖/西区知识切片");
@@ -96,6 +100,7 @@ test("discoverProperties：共享 RAG 联动、视频筛选与 caption 重排、
       listingQuery: "洗烘一体机 千兆宽带 酒店级",
       hasVideo: true,
       stayDays: 7,
+      checkIn: FAR_CHECK_IN,
     });
     assert.ok(videoOnly.items.length >= 1);
     assert.ok(videoOnly.items.every((p) => p.hasVideo), "hasVideo=true 必须严格过滤掉无视频房源");

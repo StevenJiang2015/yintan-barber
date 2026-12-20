@@ -1,5 +1,8 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 process.env.DATABASE_URL ||= "postgresql://postgres:postgres@localhost:54329/yintan";
@@ -16,7 +19,7 @@ import { signAliyunRpc, aliyunPercentEncode } from "../src/core/adapters/aliyun"
 import { buildEncryptedReply, decryptWechatMessage, encryptWechatMessage, msgSignature, verifyMsgSignature } from "../src/core/adapters/wechat-crypto";
 import { db } from "../src/core/db";
 import { clientIp } from "../src/core/http";
-import { signCdnTypeA, signedVideoUrl } from "../src/core/media";
+import { localDemoVideoUrl, signCdnTypeA, signedVideoUrl } from "../src/core/media";
 import {
   evaluateCapacity,
   monthKeySh,
@@ -97,6 +100,23 @@ test("CDN A 型鉴权：与阿里云官方文档样例一致；回拨 timestamp 
   const ts = Number(new URL(sv.url).searchParams.get("auth_key")!.split("-")[0]);
   assert.equal(ts + 1800, Math.floor(now.getTime() / 1000) + 600);
   assert.ok(sv.url.startsWith("https://media.example.com/providers/p1/videos/a.mp4?auth_key="));
+});
+
+test("Demo 本地视频：public/ 下存在的文件返回站内路径，不存在或路径不安全返回 null", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "yb-public-"));
+  try {
+    mkdirSync(path.join(dir, "providers/p1/videos"), { recursive: true });
+    writeFileSync(path.join(dir, "providers/p1/videos/a.mp4"), "x");
+    assert.equal(localDemoVideoUrl("providers/p1/videos/a.mp4", dir), "/providers/p1/videos/a.mp4");
+    assert.equal(localDemoVideoUrl("/providers/p1/videos/a.mp4", dir), "/providers/p1/videos/a.mp4");
+    assert.equal(localDemoVideoUrl("providers/p1/videos/missing.mp4", dir), null, "文件不存在 → 降级");
+    assert.equal(localDemoVideoUrl("../etc/passwd", dir), null, "路径穿越");
+    assert.equal(localDemoVideoUrl("providers/p1/videos/../../../x", dir), null);
+    assert.equal(localDemoVideoUrl("providers/p1/videos/a b.mp4", dir), null, "非法字符");
+    assert.equal(localDemoVideoUrl("", dir), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("视频入口收敛：非 DEMO 模式只接受本商户私有前缀，禁止 hlsUrl 外链", () => {

@@ -48,3 +48,20 @@
 3. 签名 URL 过期后再次访问 → **403**。
 4. 商户月额度设为 1 MB（`planOverrides: {"videoMbMonth": 1}`）→ 播放返回 `fallback: quota_exceeded`，前端显示封面 + 预约视频带看。
 5. 手动下线加速域名 → 前端 `<video>` 报错后降级同样文案。
+
+## 6. 本地 Demo：播放 `public/` 下的视频（无 CDN）
+
+Demo（`DEMO_MODE=true`）且未配置 `MEDIA_BASE_URL` / `MEDIA_CDN_AUTH_KEY` 时，播放接口会把视频 key 当作 `public/` 下的相对路径：
+
+1. 把视频放到 `public/<storageKey>`，约定与生产一致：`public/providers/{providerId}/videos/xxx.mp4`；
+2. 数据库里 `PropertyMedia.storageKey` 写成同样的 key（`providers/{providerId}/videos/xxx.mp4`，种子数据已是这个格式）；
+3. `POST /api/rental/media/{id}/play` 返回 `{ "status": "ok", "url": "/providers/…/xxx.mp4" }`，由 Next.js 静态托管并支持 Range 拖动；
+4. 文件不存在、路径含 `..` 或非法字符时返回 `cdn_unavailable`，前端降级为封面 + 预约视频带看。
+
+注意：生产环境（`DEMO_MODE=false`）永远不会走这条路径；`public/` 下的演示视频体积较大，默认没有纳入 git，是否提交请按需决定。已有本地库如果仍是旧路径 `rental/demo/*.mp4`，执行：
+
+```sql
+UPDATE "PropertyMedia"
+SET "storageKey" = 'providers/' || "providerId" || '/videos/' || regexp_replace("storageKey", '^.*/', '')
+WHERE type = 'VIDEO' AND "storageKey" LIKE 'rental/demo/%';
+```
