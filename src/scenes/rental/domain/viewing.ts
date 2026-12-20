@@ -9,6 +9,13 @@ export const VIEWING_DURATION_MIN: Record<RentalViewingMode, number> = {
   VIDEO: 30,
 };
 
+/**
+ * 时段卡片的统一网格时长：取各方式中最长的 45 分钟。
+ * 实地与视频共用同一组时间点（同样的个数与最后一格），且任一格显示可约时，两种方式都一定可约；
+ * 视频看房的实际占用时长仍按 30 分钟落单。
+ */
+export const VIEWING_GRID_DURATION_MIN = Math.max(...Object.values(VIEWING_DURATION_MIN));
+
 const SLOT_STEP_MIN = 30;
 const LEAD_MIN = 30;
 const DEFAULT_HOURS: [string, string] = ["09:00", "18:00"];
@@ -32,6 +39,20 @@ function fmtMinutes(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * 校验某天某开始时间是否落在顾问可约网格内（开始时间在营业窗内、与开门时间对齐到 30 分钟步长、且留足 45 分钟）。
+ * 用于签发确认卡前的服务端复核：禁止通过大模型或伪造请求预约营业时间之外的时段。
+ */
+export function isViewingSlotInGrid(openHours: unknown, isoDate: string, time: string): boolean {
+  if (!/^\d{2}:\d{2}$/.test(time)) return false;
+  const win = parseOpenWindow(openHours, weekdayOf(isoDate));
+  if (!win) return false;
+  const startM = toMinutes(win[0]);
+  const endM = toMinutes(win[1]);
+  const m = toMinutes(time);
+  return m >= startM && m + VIEWING_GRID_DURATION_MIN <= endM && (m - startM) % SLOT_STEP_MIN === 0;
 }
 
 /** 检测某套房在目标日期是否有已确认/在住的租客（用于提示建议改约微信视频带看） */
@@ -124,8 +145,8 @@ export async function getViewingSchedule(params: {
       end: s.checkOut!.toISOString().slice(0, 10),
     }));
 
-  const mode: RentalViewingMode = params.mode ?? "IN_PERSON";
-  const durationMin = VIEWING_DURATION_MIN[mode];
+  // 时间点网格对实地 / 视频统一（按最长 45 分钟留位）；params.mode 只影响默认选中的看房方式
+  const durationMin = VIEWING_GRID_DURATION_MIN;
   const earliestMs = now.getTime() + LEAD_MIN * 60_000;
 
   let anyOccupied = false;

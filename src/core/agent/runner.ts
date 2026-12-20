@@ -206,7 +206,16 @@ export async function runSceneAction<Ctx, TSlots extends Record<string, unknown>
   emit: Emit<TCard>,
 ): Promise<Turn<TCard>> {
   const out = new Out(emit);
-  await scene.runAction(ctx, action, out);
+  try {
+    await scene.runAction(ctx, action, out);
+  } catch (err) {
+    // ToolError 是可以直接转述给用户的业务提示（如“该时段顾问已被约满”），不能被通用报错吞掉
+    if (err instanceof ToolError) {
+      out.say(err.message);
+    } else {
+      throw err;
+    }
+  }
   return out.turn;
 }
 
@@ -468,6 +477,15 @@ export async function runSceneLLMWithMeta<Ctx, TSlots extends Record<string, unk
 
   const empty = !out.turn.content && !out.turn.cards.length;
   if (empty) out.say(scene.emptyReplyText);
+
+  // 文字与卡片一致性核对：模型声称“已生成确认卡”但本轮没有卡片时，由场景确定性纠正（失败不影响主流程）
+  if (scene.reconcileTurn) {
+    try {
+      await scene.reconcileTurn(ctx, out);
+    } catch (err) {
+      console.warn(`[agent:${scene.id}] reconcileTurn failed`, err);
+    }
+  }
 
   // V5a 确定性输出事实账本核验（0 Token、<1ms）：发现金额/折扣矛盾时记入 Trace 并追加校对提示
   const factCheck = verifyTurnFacts(out.turn.content, ledger);

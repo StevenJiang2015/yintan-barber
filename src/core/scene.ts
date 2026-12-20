@@ -106,6 +106,11 @@ export interface Scene<
   selectModelTier?(ctx: Ctx, text: string): ModelTier;
   /** 确定性通道：处理按钮与卡片动作，不调用大模型 */
   runAction(ctx: Ctx, action: TAction, out: TurnWriter<TCard>): Promise<void>;
+  /**
+   * 可选：LLM 一轮结束后的「文字与卡片一致性」核对。
+   * 例如模型文字声称“已生成确认卡”但本轮工具未成功产出卡片，场景可在此用确定性逻辑纠正或补发。
+   */
+  reconcileTurn?(ctx: Ctx, out: TurnWriter<TCard>): Promise<void>;
   /** 降级通道：LLM_MODE=mock、日配额熔断或大模型超时/报错时的规则兜底 */
   runFallback(ctx: Ctx, text: string, out: TurnWriter<TCard>): Promise<void>;
 }

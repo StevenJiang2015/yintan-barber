@@ -17,6 +17,7 @@ import { DEFAULT_CITY_ID, discoverProperties } from "./domain/discovery";
 import { rentalJobHandlers } from "./domain/handlers";
 import { orderFullInclude, toRentalOrderView } from "./domain/order";
 import { runRentalAction, runRentalFallback, tryRentalFastPath } from "./fallback";
+import { reconcileRentalTurn } from "./reconcile";
 import {
   buildRentalPromptParts,
   buildRentalSystemPrompt,
@@ -138,6 +139,7 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
   formatCardForLLM: formatRentalCardNote,
   tryFastPath: tryRentalFastPath,
   runAction: runRentalAction,
+  reconcileTurn: reconcileRentalTurn,
   runFallback: runRentalFallback,
 
   async userMessageForAction(action) {

@@ -1,4 +1,5 @@
 import { db } from "@/core/db";
+import { ToolError } from "@/core/agent/tool";
 import type { TurnWriter } from "@/core/scene";
 import type { RentalAction, RentalIntent, RentalMessageCard as Card } from "./cards";
 import { summarizeSelectedComparison } from "./domain/compare-summary";
@@ -159,17 +160,29 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
   }
 
   if (action.type === "pick_viewing_slot") {
-    const res = await preparePropertyOrderTool.execute(ctx, {
-      kind: "VIEWING",
-      propertyId: action.propertyId,
-      intent: action.intent,
-      viewingMode: action.viewingMode,
-      date: action.date,
-      time: action.time,
-      guests: action.guests ?? 1,
-    });
-    out.apply(res);
-    out.say("已为您锁好时段草稿，请核对下方信息并点击【确认提交】完成预约：");
+    try {
+      const res = await preparePropertyOrderTool.execute(ctx, {
+        kind: "VIEWING",
+        propertyId: action.propertyId,
+        intent: action.intent,
+        viewingMode: action.viewingMode,
+        date: action.date,
+        time: action.time,
+        guests: action.guests ?? 1,
+      });
+      out.apply(res);
+      out.say("已为您锁好时段草稿，请核对下方信息并点击【确认提交】完成预约：");
+    } catch (err) {
+      if (!(err instanceof ToolError)) throw err;
+      // 时段刚被占用 / 太接近当前时间等：说明原因并重新下发最新可约时段，用户可直接再选
+      const refreshed = await checkViewingSlotsTool.execute(ctx, {
+        propertyId: action.propertyId,
+        intent: action.intent,
+        preferredMode: action.viewingMode,
+      });
+      out.apply(refreshed);
+      out.say(`这个时段暂时无法预约：${err.message}。已为您刷新可约时段，请重新选择：`);
+    }
     return;
   }
 

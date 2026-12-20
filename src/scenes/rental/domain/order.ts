@@ -20,7 +20,7 @@ import { findAvailableUnit } from "./availability";
 import { diffIsoDays, formatIsoDateUtc, parseIsoDateUtc, parseRentConfig } from "./config";
 import { calculateStayQuote, factsFromQuote } from "./pricing";
 import { signRentalProposal, verifyRentalProposal } from "./tokens";
-import { getDefaultViewingStaff, VIEWING_DURATION_MIN } from "./viewing";
+import { getDefaultViewingStaff, isViewingSlotInGrid, VIEWING_DURATION_MIN } from "./viewing";
 
 export const RENTAL_ORDER_STATUS_TEXT: Record<RentalOrderStatus, string> = {
   PENDING: "待顾问确认",
@@ -129,6 +129,9 @@ export async function proposeViewingOrder(params: {
   if (params.intent === "RENT" && !prop.rentEnabled) throw new ToolError("该房源暂未开放租房看房");
 
   const staff = await getDefaultViewingStaff(prop.providerId);
+  if (!isViewingSlotInGrid(staff.openHours, params.date, params.time)) {
+    throw new ToolError("该时间不在顾问可约时段内，请从时段卡片中选择（开始时间需在营业时间内且整点/半点）");
+  }
   const startAt = shDate(params.date, params.time);
   const durationMin = VIEWING_DURATION_MIN[params.viewingMode];
   const endAt = new Date(startAt.getTime() + durationMin * 60_000);
