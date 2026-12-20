@@ -2,6 +2,8 @@
 
 > 状态：A–E 已落地（2026-12-20）。上线前运维配置见 [VIDEO_CDN_GUARDRAILS.md](./VIDEO_CDN_GUARDRAILS.md)。
 
+> 修复前后的综合评分对比（6.4 → 7.6）与上线前待办：[ENGINEERING_SCORECARD.md](./ENGINEERING_SCORECARD.md)。
+
 ## 1. 套餐定价与额度（已确认）
 
 | | BASIC 个人/夫妻版 | STANDARD 门店标准版 | TEAM 团队进阶版 |
