@@ -27,7 +27,8 @@
     "test:rental": "tsx --test scripts/rental.test.ts",
     "test:phase2": "tsx --test scripts/phase2.test.ts",
     "test:plan": "tsx --test scripts/plan.test.ts",
-    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan",
+    "test:slots": "tsx --test scripts/viewing-slots.test.ts",
+    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

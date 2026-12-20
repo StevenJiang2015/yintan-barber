@@ -6,7 +6,21 @@ import type { CardHandlers } from "@/components/cards/types";
 import { fmtPrice } from "@/core/time";
 import type { RentalCard, RentalViewingMode } from "../cards";
 
-/** 看房时段选择卡（实地 45m / 微信视频 30m 切换 + 在租客提示 + 7 天时段网格） */
+type TimeSlot = { time: string; available: boolean };
+
+/** 按开始时间把当天全部时间点分为上午（<12:00）/ 下午（12:00–17:59）/ 晚上（≥18:00），空分组不显示 */
+export function groupSlotsByPeriod(slots: readonly TimeSlot[]): { label: string; slots: TimeSlot[] }[] {
+  const periods: { label: string; test: (h: number) => boolean }[] = [
+    { label: "上午", test: (hr) => hr < 12 },
+    { label: "下午", test: (hr) => hr >= 12 && hr < 18 },
+    { label: "晚上", test: (hr) => hr >= 18 },
+  ];
+  return periods
+    .map((p) => ({ label: p.label, slots: slots.filter((s) => p.test(Number(s.time.slice(0, 2)))) }))
+    .filter((g) => g.slots.length > 0);
+}
+
+/** 看房时段选择卡（实地 45m / 微信视频 30m 切换 + 在租客提示 + 7 天日期条 + 当天全部时间点分组展示） */
 export function ViewingSlotPickerCard({
   card,
   h,
@@ -26,6 +40,8 @@ export function ViewingSlotPickerCard({
   const [done, setDone] = useState<string | null>(null);
 
   const day = card.schedule[dayIndex] ?? card.schedule[0];
+  const freeSlots = useMemo(() => (day?.slots ?? []).filter((s) => s.available), [day]);
+  const slotGroups = useMemo(() => groupSlotsByPeriod(day?.slots ?? []), [day]);
 
   if (done) {
     return (
@@ -126,29 +142,45 @@ export function ViewingSlotPickerCard({
         ))}
       </div>
 
-      {/* 时段网格 */}
-      <div className="grid grid-cols-4 gap-1.5">
-        {day?.slots.slice(0, 12).map((s) => {
-          const picked = selectedTime === s.time;
-          return (
-            <button
-              key={s.time}
-              type="button"
-              disabled={!s.available || h.busy}
-              onClick={() => setSelectedTime(s.time)}
-              className={`min-h-9 cursor-pointer rounded-lg border text-xs font-medium tabular-nums transition ${
-                picked
-                  ? "border-teal-700 bg-teal-700 text-white"
-                  : s.available
-                    ? "border-gray-200 bg-white text-gray-800 hover:border-teal-300"
-                    : "cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300 line-through"
-              }`}
-            >
-              {s.time}
-            </button>
-          );
-        })}
-      </div>
+      {/* 时段网格：不截断，按上午 / 下午 / 晚上分组展示当天全部时间点 */}
+      {freeSlots.length > 0 ? (
+        <p className="text-[11px] text-gray-500">
+          当天可约 <span className="font-semibold tabular-nums text-gray-700">{freeSlots[0].time}</span> –{" "}
+          <span className="font-semibold tabular-nums text-gray-700">{freeSlots[freeSlots.length - 1].time}</span>
+          （开始时间，共 {freeSlots.length} 个）
+        </p>
+      ) : (
+        <p className="rounded-lg bg-gray-50 px-2.5 py-2 text-[11px] text-gray-500">
+          {day?.slots.length ? "当天时段已约满或已过，请选择其他日期" : "当天顾问休息，请选择其他日期"}
+        </p>
+      )}
+      {slotGroups.map((g) => (
+        <div key={g.label} className="space-y-1">
+          <p className="text-[10px] font-medium text-gray-400">{g.label}</p>
+          <div className="grid grid-cols-4 gap-1.5">
+            {g.slots.map((s) => {
+              const picked = selectedTime === s.time;
+              return (
+                <button
+                  key={s.time}
+                  type="button"
+                  disabled={!s.available || h.busy}
+                  onClick={() => setSelectedTime(s.time)}
+                  className={`min-h-9 cursor-pointer rounded-lg border text-xs font-medium tabular-nums transition ${
+                    picked
+                      ? "border-teal-700 bg-teal-700 text-white"
+                      : s.available
+                        ? "border-gray-200 bg-white text-gray-800 hover:border-teal-300"
+                        : "cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300 line-through"
+                  }`}
+                >
+                  {s.time}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
 
       {/* 同行人数 + 提交 */}
       <div className="flex items-center justify-between text-xs text-gray-600">
