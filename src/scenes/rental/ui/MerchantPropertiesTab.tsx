@@ -24,7 +24,7 @@ import { MISSING_FIELD_LABELS } from "../cards";
 import type { RentalDraftPayload } from "../domain/draft-extract";
 import type { MerchantPropertyItem } from "../domain/merchant-properties";
 
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 const MAX_VIDEO_SEC = 300;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
@@ -334,7 +334,7 @@ export default function MerchantPropertiesTab({
     if (!file) return;
     setError("");
     if (file.size > MAX_VIDEO_BYTES) {
-      setError("单个视频不能超过 100MB，请压缩或裁剪后重试");
+      setError("单个视频不能超过 150MB，请压缩或裁剪后重试");
       e.target.value = "";
       return;
     }
@@ -647,7 +647,7 @@ export default function MerchantPropertiesTab({
           <span className="text-[11px] text-gray-400">10 秒核对即上架</span>
         </div>
         <p className="text-[11px] leading-relaxed text-gray-500">
-          选 1 条实拍口播视频（≤100MB、≤5 分钟），或直接粘贴朋友圈文字；AI 自动识别小区、户型、价格并生成检索摘要，你确认后才对外上架。
+          选 1 条实拍口播视频（≤150MB、≤5 分钟），或直接粘贴朋友圈文字；AI 自动识别小区、户型、价格并生成检索摘要，你确认后才对外上架。
         </p>
 
         {/* 视频 + 附带图选择器 */}

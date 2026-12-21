@@ -67,7 +67,7 @@ test("1. OSS PostPolicy 与私有读临时 GET 签名（区分视频/图片 Buck
     kind: "video",
     objectKey: "providers/p1/videos/202612/a.mp4",
     mimeType: "video/mp4",
-    maxBytes: 100 * 1024 * 1024,
+    maxBytes: 150 * 1024 * 1024,
     now,
   });
   assert.ok(postVideo);
@@ -75,7 +75,7 @@ test("1. OSS PostPolicy 与私有读临时 GET 签名（区分视频/图片 Buck
   assert.equal(postVideo.fields.key, "providers/p1/videos/202612/a.mp4");
   const decodedPolicy = JSON.parse(Buffer.from(postVideo.fields.policy, "base64").toString("utf8"));
   assert.equal(decodedPolicy.conditions[0].bucket, "yintan-video-test");
-  assert.deepEqual(decodedPolicy.conditions[4], ["content-length-range", 1, 100 * 1024 * 1024]);
+  assert.deepEqual(decodedPolicy.conditions[4], ["content-length-range", 1, 150 * 1024 * 1024]);
 
   const postImg = signOssPostPolicy({
     kind: "image",

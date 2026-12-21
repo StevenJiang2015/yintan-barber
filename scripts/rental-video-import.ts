@@ -16,7 +16,7 @@ const EXT_TO_MIME: Record<string, string> = {
   ".webm": "video/webm",
 };
 
-const MAX_BYTES = 100 * 1024 * 1024;
+const MAX_BYTES = 150 * 1024 * 1024;
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
@@ -107,7 +107,7 @@ async function main() {
     const full = path.join(absDir, filename);
     const stat = statSync(full);
     if (stat.size > MAX_BYTES) {
-      return { file: filename, draftId: "-", status: "SKIPPED", title: "超过 100MB 上限", missing: "-", link: "-" };
+      return { file: filename, draftId: "-", status: "SKIPPED", title: "超过 150MB 上限", missing: "-", link: "-" };
     }
 
     const ext = path.extname(filename).toLowerCase();

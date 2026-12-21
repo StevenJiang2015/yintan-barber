@@ -28,24 +28,23 @@
   - 不接个人微信 RPA 或微信公众号聊天窗口传视频（公众号窗口有 10MB 硬上限）；
   - 不做视频在线剪辑、加水印或自建转码集群（后续有量再按需开启 OSS IMM/MPS 转码）。
 
-### 1.3 当前仓库代码现状盘点（已建好的下游 vs 待落地的上游）
+### 1.3 当前仓库代码现状盘点（上下游已全部落地并打通）
 
-针对「视频口播提炼 `aiSummary` 与视频自动建档」能力，当前仓库**仅完成了下游的存储、导入与 RAG 检索消费**，**尚未实现上游从实拍视频音频/画面自动生成 `aiSummary` 与草稿的管线**：
+> **更新（2026-12-22）**：上游 AI 视频/文案极速录房管线与下游存储、脱敏口播检索及复合找房重排已全部落地并通过本地自动化测试；上线前仅需在阿里云控制台完成真实 OSS/CDN/RAM/百炼环境配置并实测 1 条真实视频。
 
-1. **已实现部分（下游：数据字段 + 录入接口 + 检索融合）**
-   - **数据库资产模型**：[`prisma/schema.prisma`](../../prisma/schema.prisma#L541-L558) 中的 `PropertyMedia` 表已预留 `caption` 与 `aiSummary` 字段，以及 `moderationStatus` 审核状态。
-   - **导入 Schema 与向量刷新**：[`src/scenes/rental/domain/import.ts`](../../src/scenes/rental/domain/import.ts#L27) 的 `rentalImportMediaSchema` 已支持传入 `aiSummary`，[`importRentalBundle`](../../src/scenes/rental/domain/import.ts#L165-L295) 落库后会自动更新 `Property.hasVideo` 并调用 [`refreshPropertyEmbeddings`](../../src/scenes/rental/domain/import.ts#L113-L156) 刷新房源语义向量。
-   - **RAG 语义画像拼接**：[`buildPropertySearchText`](../../src/scenes/rental/domain/media.ts#L50-L82) 在生成 `Property.descriptionEmbedding` 与词法重排时，会自动把该房源所有 `APPROVED` 媒体的 `caption` 与 `aiSummary` 拼入语义画像（且严格不拼价格与档期）。
-   - **向量全量同步脚本**：[`scripts/kb-sync.ts`](../../scripts/kb-sync.ts#L99-L131) 在全量刷新房源向量时同样会读取 `PropertyMedia.caption` 与 `aiSummary`（支持 `--force` 与空向量自动补算）。
-   - **当前演示数据来源**：[`data/rental-import.example.json`](../../data/rental-import.example.json#L64-L65) 提供了手工预填的示例 `aiSummary`；[`prisma/seed-rental.ts`](../../prisma/seed-rental.ts#L246-L252) 中的演示视频仅预填了 `caption`，`aiSummary` 尚为空。
+1. **已实现部分（上游：AI 自动把实拍视频/文案变成草稿并上架）**
+   - **数据模型与迁移**：[`prisma/schema.prisma`](../../prisma/schema.prisma) 已落地 `RentalListingDraft` 表、`RentalDraftStatus` / `RentalDraftExtractionMode` 枚举，以及 `PropertyMedia.transcript` 可选字段（迁移 `20261221160000_rental_listing_draft`、`20261222011000_property_media_transcript`）。
+   - **OSS 直传与私有对象签名**：[`src/core/media.ts`](../../src/core/media.ts) 已实现 `signOssPostPolicy`、`signOssGetUrl`（支持 `x-oss-process` 截帧）与 `uploadBufferToOss`，兼容单桶 `OSS_BUCKET` 与可选独立图片桶 `OSS_IMAGE_BUCKET`；单视频上限 **150MB / 5 分钟**。为对齐现网视频 CDN 护栏，视频直传至私有 `providers/{providerId}/videos/`，前端 `<video>+<canvas>` 自动抽首帧封面及附带图片直传至 `providers/{providerId}/posters/`。
+   - **多模态抽取与异步任务**：[`src/core/llm/media-ai.ts`](../../src/core/llm/media-ai.ts) 已实现百炼 `paraformer-v2` 音频转写与 `qwen-vl-plus` 无声视频关键帧视觉兜底；[`src/scenes/rental/domain/draft-extract.ts`](../../src/scenes/rental/domain/draft-extract.ts) 与 `rental.extract_listing_draft`（[`src/scenes/rental/domain/handlers.ts`](../../src/scenes/rental/domain/handlers.ts)）已实现 `TEXT_ONLY / ASR / ASR_PLUS_NOTE / VLM_FALLBACK` 四路抽取、`missingFields` 确定性判定、`DISCARDED` 防回写与全链路本地 `mock` 模式。
+   - **草稿核对发布与商户工作台**：已落地 `/api/rental/uploads/sign`、`/api/rental/drafts/*`、`/api/rental/merchant/properties/*`、`/api/rental/merchant/overview` 与 `/api/rental/merchant/staff/*`；[`MerchantPanel.tsx`](../../src/scenes/rental/ui/MerchantPanel.tsx) 已升级为 4 Tab（`订单` / `房源` / `锁档` / `顾问`）+ 顶部套餐用量条，并交付离线批量导入 CLI [`scripts/rental-video-import.ts`](../../scripts/rental-video-import.ts)。
 
-2. **尚未实现部分（上游：AI 自动把视频变成 `aiSummary` 与房源草稿）**
-   - 尚未落地 `RentalListingDraft` 数据表与状态机；
-   - 尚未落地阿里云 OSS 客户端直传签名接口（`/api/rental/uploads/sign`）、OSS 截帧与临时只读签名封装；
-   - 尚未落地百炼 `paraformer-v2` 音频转写、`qwen-vl-plus` 无声/纯 BGM 视频关键帧视觉兜底、以及从口播/画面/商户补充说明自动总结生成 `mediaAiSummary` 与半结构化房源草稿的 `core/llm/media-ai.ts` + `rental.extract_listing_draft` 异步任务；
-   - 尚未落地草稿核对发布接口（`/api/rental/drafts/*`）、`MerchantPanel` 的 `ingest` / `properties` 工作台 Tab 及离线批量 CLI `scripts/rental-video-import.ts`。
+2. **已实现部分（下游：数据存储 + 向量与脱敏口播检索融合）**
+   - **数据库资产模型**：`PropertyMedia` 包含 `caption`、`aiSummary`、`transcript`（经脱敏清洗、不下发前端卡片）与 `moderationStatus`。
+   - **共享事务内核与向量刷新**：[`src/scenes/rental/domain/import.ts`](../../src/scenes/rental/domain/import.ts) 将事务核心抽离为 `upsertRentalBundleTx()`，供 `importRentalBundle()` 与 `publishListingDraft()` 共同调用（含 `Provider` 行锁、套餐 `activeProperties` / `LAPSED` 校验与私有视频前缀校验），发布后自动调用 `refreshPropertyEmbeddings()` 刷新向量。
+   - **RAG 语义画像与口播检索**：[`src/scenes/rental/domain/media.ts`](../../src/scenes/rental/domain/media.ts) 的 `buildPropertySearchText()` 融合 `caption + aiSummary + transcript`（严格剔除价格、电话与档期）；[`discovery.ts`](../../src/scenes/rental/domain/discovery.ts) 的 `rerankProperties()` 在口播独有词命中时以 `视频口播提及「…」` 透出推荐理由（详见第十章）。
+   - **向量全量同步脚本**：[`scripts/kb-sync.ts`](../../scripts/kb-sync.ts) 全量刷新房源向量时同步读取 `caption`、`aiSummary` 与 `transcript`。
 
-3. **闭环衔接说明**：按本文档落地上述上游管线后，商家传一条实拍视频，系统自动抽口播/画面生成 `mediaAiSummary` 与房源草稿；商家 10 秒核对确认上架时，发布接口将 `mediaAiSummary` 写入 `PropertyMedia.aiSummary` 并无缝喂给下游已建好的 [`importRentalBundle`](../../src/scenes/rental/domain/import.ts#L165) 与 [`buildPropertySearchText`](../../src/scenes/rental/domain/media.ts#L50-L82)，即可彻底打通「实拍视频上传 → 音频/画面自动理解 → AI 选房语义检索」全链路闭环。
+3. **闭环衔接说明**：商家上传一条实拍视频（≤150MB、≤5 分钟），系统自动抽口播/画面生成 `mediaAiSummary`、`transcript` 与房源草稿；商家 10 秒核对确认上架时，发布接口将 `mediaAiSummary` 写入 `PropertyMedia.aiSummary`、将脱敏后的 `transcript` 写入 `PropertyMedia.transcript`，并经由共用的 `upsertRentalBundleTx()`、`refreshPropertyEmbeddings()` 与 `buildPropertySearchText()`，已完整打通「实拍视频上传 → 音频/画面自动理解 → AI 选房语义与口播检索」全链路闭环。
 
 ---
 
