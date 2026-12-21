@@ -19,6 +19,7 @@
     "merchant:link": "tsx scripts/merchant-link.ts",
     "rental:merchant:link": "tsx scripts/rental-merchant-link.ts",
     "rental:import": "tsx scripts/rental-import.ts",
+    "rental:video-import": "tsx scripts/rental-video-import.ts",
     "eval:rental": "tsx scripts/eval-rental.ts",
     "test:scene": "tsx --test scripts/scene.test.ts",
     "test:agent": "tsx --test scripts/agent-loop.test.ts",
@@ -29,7 +30,8 @@
     "test:plan": "tsx --test scripts/plan.test.ts",
     "test:slots": "tsx --test scripts/viewing-slots.test.ts",
     "test:turn": "tsx --test scripts/turn-consistency.test.ts",
-    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn",
+    "test:ingest": "tsx --test scripts/merchant-ingest.test.ts",
+    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn && npm run test:ingest",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

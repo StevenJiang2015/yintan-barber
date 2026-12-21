@@ -109,6 +109,11 @@ export function providerVideoPrefix(providerId: string): string {
   return `providers/${providerId}/videos/`;
 }
 
+/** 商户图片与视频封面的 OSS key 前缀（对应公开读或 Bucket Policy 放行目录） */
+export function providerPosterPrefix(providerId: string): string {
+  return `providers/${providerId}/posters/`;
+}
+
 /**
  * 视频入口收敛：非 DEMO_MODE 下 VIDEO 的 storageKey 必须为 `providers/{providerId}/videos/` 前缀的 OSS key，
  * 且不允许 hlsUrl 外链（外链会绕过 CDN 签名与按商户计量）。
@@ -201,28 +206,26 @@ export async function refreshPropertyEmbeddings(
  * - 事务内幂等 upsert 并自动同步 hasVideo / primaryVideoDurationSec；
  * - 事务后自动刷新 descriptionEmbedding（mock 模式平滑跳过）。
  */
-export async function importRentalBundle(
-  rawBundle: unknown,
-  opts: { embedder?: RentalEmbedder } = {},
-): Promise<RentalImportResult> {
-  const bundle = rentalImportBundleSchema.parse(rawBundle);
+/** 事务内幂等 upsert 房源包（含 Provider 行锁与在架房源额度校验），供批量导入与草稿发布共用 */
+export async function upsertRentalBundleTx(
+  tx: Prisma.TransactionClient,
+  bundle: RentalImportBundle,
+): Promise<{ propertyIds: string[]; unitsUpserted: number; mediaUpserted: number }> {
+  const propertyIds: string[] = [];
+  let unitsUpserted = 0;
+  let mediaUpserted = 0;
 
-  const summary = await db.$transaction(async (tx) => {
-    const propertyIds: string[] = [];
-    let unitsUpserted = 0;
-    let mediaUpserted = 0;
+  // 套餐在架房源额度：按 providerId 排序加行锁（避免死锁），记录导入前在架数，导入后只拦「净新增」
+  const capacity = new Map<string, { ent: Entitlement; before: number }>();
+  for (const providerId of [...new Set(bundle.properties.map((p) => p.providerId))].sort()) {
+    const exists = await tx.provider.findUnique({ where: { id: providerId }, select: { id: true } });
+    if (!exists) continue; // 不存在的商户由下方逐条校验给出明确错误
+    const ent = await lockEntitlement(tx, providerId);
+    const before = await tx.property.count({ where: { providerId, active: true } });
+    capacity.set(providerId, { ent, before });
+  }
 
-    // 套餐在架房源额度：按 providerId 排序加行锁（避免死锁），记录导入前在架数，导入后只拦「净新增」
-    const capacity = new Map<string, { ent: Entitlement; before: number }>();
-    for (const providerId of [...new Set(bundle.properties.map((p) => p.providerId))].sort()) {
-      const exists = await tx.provider.findUnique({ where: { id: providerId }, select: { id: true } });
-      if (!exists) continue; // 不存在的商户由下方逐条校验给出明确错误
-      const ent = await lockEntitlement(tx, providerId);
-      const before = await tx.property.count({ where: { providerId, active: true } });
-      capacity.set(providerId, { ent, before });
-    }
-
-    for (const prop of bundle.properties) {
+  for (const prop of bundle.properties) {
       assertVideoStorageKeys(prop.providerId, prop.media ?? []);
       const provider = await tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true } });
       const city = await tx.city.findUnique({ where: { id: prop.cityId }, select: { id: true } });
@@ -364,14 +367,21 @@ export async function importRentalBundle(
       await refreshPropertyMediaFlags(tx, prop.id);
     }
 
-    for (const [providerId, { ent, before }] of capacity) {
-      const after = await tx.property.count({ where: { providerId, active: true } });
-      const d = evaluateCapacity(ent, "activeProperties", before, after - before);
-      if (!d.ok) throw new PlanLimitError(providerId, d.code, d.message);
-    }
+  for (const [providerId, { ent, before }] of capacity) {
+    const after = await tx.property.count({ where: { providerId, active: true } });
+    const d = evaluateCapacity(ent, "activeProperties", before, after - before);
+    if (!d.ok) throw new PlanLimitError(providerId, d.code, d.message);
+  }
 
-    return { propertyIds, unitsUpserted, mediaUpserted };
-  });
+  return { propertyIds, unitsUpserted, mediaUpserted };
+}
+
+export async function importRentalBundle(
+  rawBundle: unknown,
+  opts: { embedder?: RentalEmbedder } = {},
+): Promise<RentalImportResult> {
+  const bundle = rentalImportBundleSchema.parse(rawBundle);
+  const summary = await db.$transaction((tx) => upsertRentalBundleTx(tx, bundle));
 
   const emb = await refreshPropertyEmbeddings(summary.propertyIds, opts.embedder);
   return {

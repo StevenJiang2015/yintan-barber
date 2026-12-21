@@ -378,6 +378,17 @@ export const RENTAL_QUICK_LABELS: Record<Extract<RentalAction, { type: "quick" }
   my_orders: "我的看房/租房单",
 };
 
+/** 极速录房草稿缺失必填项的中文标签（客户端与服务端共用） */
+export const MISSING_FIELD_LABELS: Record<string, string> = {
+  communityId: "所属小区",
+  title: "房源标题",
+  layout: "户型",
+  areaSqm: "建筑面积（㎡）",
+  saleOrRent: "租/售类型（至少开启一项）",
+  "saleConfig.listPriceWan": "挂牌售价（万元）",
+  "rentConfig.baseDailyCents": "基准日租（元/晚）",
+};
+
 export function formatRentalCardNote(card: RentalMessageCard): string {
   if (isCommonCard(card)) return formatCommonCardNote(card);
   switch (card.type) {

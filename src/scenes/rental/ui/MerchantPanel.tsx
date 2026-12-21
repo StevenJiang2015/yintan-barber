@@ -10,7 +10,13 @@ import type {
   RentalOrderView,
   RentalUnitOption,
 } from "../cards";
+import type { MerchantOverview } from "../domain/overview";
+import MerchantPlanStrip from "./MerchantPlanStrip";
+import MerchantPropertiesTab from "./MerchantPropertiesTab";
+import MerchantStaffTab from "./MerchantStaffTab";
 import { RentalStatusPill } from "./OrderCards";
+
+export type MerchantTab = "orders" | "properties" | "blocks" | "staff";
 
 const REJECT_REASONS = [
   "该房源该日期已被预订",
@@ -45,22 +51,25 @@ function addDaysInputDate(days: number) {
  * 房产商户移动工作台（挂载于 /rental 的 overlay 模式，不新增独立后台页）：
  * - /rental?mb=<绑定令牌>：零密码绑定为某商户 OWNER/STAFF
  * - /rental?m=<orderId>&t=<签名>：从通知链接直达单笔审批
- * - /rental?m=list / /rental?m=blocks：多商户切换 + 订单审批 + 线下锁档
+ * - /rental?m=list | properties | drafts&d=<id> | blocks | staff：4 Tab 一体化管理
  */
 export default function RentalMerchantPanel({
   orderId,
   token,
   bindToken,
   initialTab = "orders",
+  initialDraftId = null,
 }: {
   orderId: string | null;
   token: string | null;
   bindToken: string | null;
-  initialTab?: "orders" | "blocks";
+  initialTab?: MerchantTab;
+  initialDraftId?: string | null;
 }) {
-  const [tab, setTab] = useState<"orders" | "blocks">(initialTab);
+  const [tab, setTab] = useState<MerchantTab>(initialTab);
   const [providers, setProviders] = useState<ManagedProviderSummary[]>([]);
   const [activeProviderId, setActiveProviderId] = useState<string>("");
+  const [overview, setOverview] = useState<MerchantOverview | null>(null);
   const [ordersData, setOrdersData] = useState<MerchantOrdersPayload | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(orderId);
   const [order, setOrder] = useState<RentalOrderView | null>(null);
@@ -93,7 +102,22 @@ export default function RentalMerchantPanel({
     return res;
   }, []);
 
-  const blocksProviderId = activeProviderId || providers[0]?.id || "";
+  const scopedProviderId = activeProviderId || providers[0]?.id || "";
+
+  const loadOverview = useCallback(async (providerId: string) => {
+    if (!providerId) {
+      setOverview(null);
+      return;
+    }
+    try {
+      const res = await api<{ overview: MerchantOverview }>(
+        `/api/rental/merchant/overview?providerId=${encodeURIComponent(providerId)}`,
+      );
+      setOverview(res.overview);
+    } catch {
+      setOverview(null);
+    }
+  }, []);
 
   const loadSingleOrder = useCallback(
     async (id: string) => {
@@ -157,13 +181,32 @@ export default function RentalMerchantPanel({
     };
   }, [bindToken, orderId, loadOrders, loadSingleOrder]);
 
-  // 切换到锁档 Tab 或切换商户时加载套间与锁档
+  // 顶部套餐与用量条随当前商户自动刷新
   useEffect(() => {
-    if (tab !== "blocks" || !blocksProviderId) return;
+    if (!scopedProviderId) return;
     let alive = true;
     (async () => {
       try {
-        const res = await api<BlocksPayload>(`/api/rental/blocks?providerId=${encodeURIComponent(blocksProviderId)}`);
+        const res = await api<{ overview: MerchantOverview }>(
+          `/api/rental/merchant/overview?providerId=${encodeURIComponent(scopedProviderId)}`,
+        );
+        if (alive) setOverview(res.overview);
+      } catch {
+        if (alive) setOverview(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [scopedProviderId]);
+
+  // 切换到锁档 Tab 或切换商户时加载套间与锁档
+  useEffect(() => {
+    if (tab !== "blocks" || !scopedProviderId) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await api<BlocksPayload>(`/api/rental/blocks?providerId=${encodeURIComponent(scopedProviderId)}`);
         if (!alive) return;
         setBlocksData(res);
         setBlockUnitId((prev) => (prev && res.units.some((u) => u.id === prev) ? prev : (res.units[0]?.id ?? "")));
@@ -175,7 +218,7 @@ export default function RentalMerchantPanel({
     return () => {
       alive = false;
     };
-  }, [tab, blocksProviderId]);
+  }, [tab, scopedProviderId]);
 
   async function selectOrder(item: RentalOrderView) {
     setSelectedId(item.id);
@@ -256,7 +299,7 @@ export default function RentalMerchantPanel({
 
   async function createBlock(e: React.FormEvent) {
     e.preventDefault();
-    if (!blocksProviderId || !blockUnitId) return;
+    if (!scopedProviderId || !blockUnitId) return;
     setBusy(true);
     setError("");
     setMsg("");
@@ -264,7 +307,7 @@ export default function RentalMerchantPanel({
       await api("/api/rental/blocks", {
         method: "POST",
         body: {
-          providerId: blocksProviderId,
+          providerId: scopedProviderId,
           unitId: blockUnitId,
           startDate: blockStart,
           endDate: blockEnd,
@@ -273,7 +316,7 @@ export default function RentalMerchantPanel({
       });
       setBlockReason("");
       setMsg("已锁定该套间档期，线上自动避让该日期段。");
-      await loadBlocks(blocksProviderId);
+      await loadBlocks(scopedProviderId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "创建锁档失败");
     } finally {
@@ -287,7 +330,7 @@ export default function RentalMerchantPanel({
     try {
       await api(`/api/rental/blocks/${blockId}`, { method: "DELETE" });
       setMsg("已释放该线下锁档。");
-      if (blocksProviderId) await loadBlocks(blocksProviderId);
+      if (scopedProviderId) await loadBlocks(scopedProviderId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "释放锁档失败");
     } finally {
@@ -295,7 +338,7 @@ export default function RentalMerchantPanel({
     }
   }
 
-  const currentProvider = providers.find((p) => p.id === (tab === "blocks" ? blocksProviderId : activeProviderId));
+  const currentProvider = providers.find((p) => p.id === (tab === "orders" ? activeProviderId : scopedProviderId));
   const fullPhone = order ? revealedPhones[order.id] : undefined;
 
   return (
@@ -339,7 +382,7 @@ export default function RentalMerchantPanel({
                 </button>
               )}
               {providers.map((p) => {
-                const isSelected = (tab === "blocks" ? blocksProviderId : activeProviderId) === p.id;
+                const isSelected = (tab === "orders" ? activeProviderId : scopedProviderId) === p.id;
                 return (
                   <button
                     key={p.id}
@@ -358,30 +401,36 @@ export default function RentalMerchantPanel({
             </div>
           )}
 
-          {/* 订单审批 / 线下锁档 Tab */}
+          {/* 4 Tab 导航：订单 / 房源 / 锁档 / 顾问 */}
           {providers.length > 0 && (
-            <div className="mt-2.5 grid grid-cols-2 rounded-xl border border-gray-200/70 bg-[#FAF8F5] p-1">
-              <button
-                type="button"
-                onClick={() => setTab("orders")}
-                className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition ${
-                  tab === "orders" ? "bg-teal-700 text-white shadow-2xs" : "text-gray-600 hover:text-gray-900"
-                }`}
-              >
-                订单审批（{ordersData?.pending.length ?? 0}）
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("blocks")}
-                className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition ${
-                  tab === "blocks" ? "bg-teal-700 text-white shadow-2xs" : "text-gray-600 hover:text-gray-900"
-                }`}
-              >
-                线下锁档
-              </button>
+            <div className="mt-2.5 grid grid-cols-4 rounded-xl border border-gray-200/70 bg-[#FAF8F5] p-1">
+              {(
+                [
+                  ["orders", `订单${ordersData?.pending.length ? `(${ordersData.pending.length})` : ""}`],
+                  ["properties", `房源${overview?.pendingDrafts ? `(${overview.pendingDrafts})` : ""}`],
+                  ["blocks", "锁档"],
+                  ["staff", "顾问"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition ${
+                    tab === key ? "bg-teal-700 text-white shadow-2xs" : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           )}
         </header>
+
+        {/* 顶部「套餐与用量条」（第 3 项：跨 Tab 常驻可见，点击展开详情） */}
+        {providers.length > 0 && (
+          <MerchantPlanStrip overview={scopedProviderId && overview?.providerId === scopedProviderId ? overview : null} />
+        )}
 
         {msg && (
           <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-teal-200/80 bg-teal-50 px-3.5 py-2.5 text-xs text-teal-900">
@@ -606,7 +655,17 @@ export default function RentalMerchantPanel({
           </>
         )}
 
-        {/* Tab 2: 线下锁档 */}
+        {/* Tab 2: 房源与 AI 录房 */}
+        {tab === "properties" && scopedProviderId && (
+          <MerchantPropertiesTab
+            key={scopedProviderId}
+            providerId={scopedProviderId}
+            initialDraftId={initialDraftId}
+            onMutated={() => void loadOverview(scopedProviderId)}
+          />
+        )}
+
+        {/* Tab 3: 线下锁档 */}
         {tab === "blocks" && (
           <section className="m-4 space-y-4">
             <form
@@ -744,6 +803,15 @@ export default function RentalMerchantPanel({
               )}
             </div>
           </section>
+        )}
+
+        {/* Tab 4: 带看顾问管理 */}
+        {tab === "staff" && scopedProviderId && (
+          <MerchantStaffTab
+            key={scopedProviderId}
+            providerId={scopedProviderId}
+            onMutated={() => void loadOverview(scopedProviderId)}
+          />
         )}
       </div>
     </div>

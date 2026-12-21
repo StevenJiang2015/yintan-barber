@@ -134,12 +134,22 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
     const m = params.get("m");
     const mb = params.get("mb");
     if (m || mb) {
+      const tabMap: Record<string, "orders" | "properties" | "blocks" | "staff"> = {
+        list: "orders",
+        properties: "properties",
+        drafts: "properties",
+        blocks: "blocks",
+        staff: "staff",
+      };
+      const mappedTab = m && m in tabMap ? tabMap[m] : "orders";
+      const isNamedTab = Boolean(m && m in tabMap);
       return (
         <RentalMerchantPanel
-          orderId={m && m !== "list" && m !== "blocks" ? m : null}
+          orderId={m && !isNamedTab ? m : null}
           token={params.get("t")}
           bindToken={mb}
-          initialTab={m === "blocks" ? "blocks" : "orders"}
+          initialTab={mappedTab}
+          initialDraftId={params.get("d")}
         />
       );
     }

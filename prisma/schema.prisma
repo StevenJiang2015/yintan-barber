@@ -288,6 +288,7 @@ model Provider {
   propertyMedia  PropertyMedia[]
   rentalBlocks   RentalBlock[]
   propertyOrders PropertyOrder[]
+  listingDrafts  RentalListingDraft[]
 
   @@index([sceneId, cityId, status])
   @@index([planExpiresAt])
@@ -658,4 +659,51 @@ model PropertyOrderEvent {
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
 
   @@index([orderId])
+}
+
+enum RentalDraftStatus {
+  QUEUED
+  EXTRACTING
+  READY
+  FAILED
+  PUBLISHED
+  DISCARDED
+}
+
+enum RentalDraftExtractionMode {
+  TEXT_ONLY
+  ASR
+  ASR_PLUS_NOTE
+  VLM_FALLBACK
+}
+
+/// 商户极速录房草稿（视频/图文/文案异步 AI 抽取 → 人工 10 秒核对 → 幂等发布为 Property）
+model RentalListingDraft {
+  id                  String                     @id @default(cuid())
+  providerId          String
+  provider            Provider                   @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  createdByUserId     String
+  cityId              String                     @default("yintan")
+  status              RentalDraftStatus          @default(QUEUED)
+  extractionMode      RentalDraftExtractionMode?
+  sourceType          String                     @default("h5") // h5 | cli
+  videoKey            String?
+  posterKey           String?
+  videoDurationSec    Int?
+  videoWidth          Int?
+  videoHeight         Int?
+  extraImageKeys      String[]                   @default([])
+  merchantNote        String?
+  transcript          String?
+  draftPayload        Json                       @default("{}")
+  costMicroCny        Int                        @default(0)
+  extractMs           Int?
+  errorMessage        String?
+  publishedPropertyId String?                    @unique
+  publishedAt         DateTime?                  @db.Timestamptz(3)
+  createdAt           DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                   @updatedAt @db.Timestamptz(3)
+
+  @@index([providerId, status, createdAt])
+  @@index([status, updatedAt])
 }

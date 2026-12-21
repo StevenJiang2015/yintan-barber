@@ -15,6 +15,8 @@ const schema = z.object({
   LLM_FAST_MODEL: z.string().default("qwen-turbo"),
   LLM_EMBED_MODEL: z.string().default("text-embedding-v3"),
   LLM_EMBED_DIMENSIONS: z.coerce.number().int().min(64).max(2048).default(512),
+  LLM_ASR_MODEL: z.string().default("paraformer-v2"),
+  LLM_VLM_MODEL: z.string().default("qwen-vl-plus"),
   AI_DAILY_QUOTA: z.coerce.number().int().min(0).default(30),
   /** 单 IP 每日 AI 调用配额（防止丢 Cookie 换号绕过单用户日配额；0 表示不限制） */
   AI_DAILY_IP_QUOTA: z.coerce.number().int().min(0).default(120),
@@ -46,6 +48,14 @@ const schema = z.object({
   MEDIA_CDN_AUTH_TTL: z.coerce.number().int().min(60).max(31_536_000).default(1800),
   /** 视频上传码率上限（kbps），用于按时长估算单次播放流量 */
   VIDEO_MAX_KBPS: z.coerce.number().int().min(200).max(20_000).default(3400),
+  /** 阿里云 OSS 直传与服务端临时签名（未配置 OSS_BUCKET 时走本地 mock 上传模式） */
+  OSS_REGION: z.string().default("oss-cn-qingdao"),
+  OSS_BUCKET: z.string().default(""),
+  /** 可选独立图片/封面公读 Bucket；留空则复用 OSS_BUCKET（单 Bucket 用 Policy 放行 posters/*） */
+  OSS_IMAGE_BUCKET: z.string().default(""),
+  OSS_ENDPOINT: z.string().default(""),
+  OSS_ACCESS_KEY_ID: z.string().default(""),
+  OSS_ACCESS_KEY_SECRET: z.string().default(""),
   /** 平台运维企微群机器人（视频流量对账告警等） */
   OPS_WECOM_WEBHOOK: z.string().default(""),
 });
