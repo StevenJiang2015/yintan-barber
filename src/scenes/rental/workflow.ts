@@ -67,7 +67,7 @@ const rentalWorkflowSpec: WorkflowSpec<
       },
       check_in: {
         level: "success",
-        text: `您已办理入住「${updated.property.title}」，祝您在乳山银滩旅居愉快！`,
+        text: `您已办理入住「${updated.property.title}」，祝您入住愉快！`,
       },
       complete: {
         level: "success",

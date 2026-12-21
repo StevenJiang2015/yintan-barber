@@ -149,7 +149,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
 
   const title = data?.scopeProvider
     ? `${data.scopeProvider.name} · 房源库`
-    : `${data?.city.name ?? "银滩"} · 核实房源库`;
+    : `${data?.city.name ?? "城市"} · 核实房源库`;
 
   return (
     <div className="min-h-dvh bg-[#EFECE6] text-[#1F2937]">

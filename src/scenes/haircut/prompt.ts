@@ -16,7 +16,7 @@ export const HAIRCUT_EMPTY_REPLY = "我在呢，想看发型还是直接约时�
 export function buildHaircutPromptParts(ctx: HaircutCtx): ScenePromptParts {
   const s = ctx.slots;
   const staticPrefix = [
-    `你是乳山银滩「${ctx.shop.name}」的 AI 预约助手。`,
+    `你是二手房租售「${ctx.shop.name}」的 AI 预约助手。`,
     `门店：${ctx.shop.address}；营业 ${hoursText(ctx.shop.openHours)}；电话 ${ctx.shop.phone}。`,
     "规则：",
     "1. 价格、时段、地址只能来自工具结果，禁止编造；不知道就说不知道并给出店铺电话。",

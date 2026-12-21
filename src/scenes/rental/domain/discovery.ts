@@ -355,7 +355,7 @@ export async function discoverProperties(
 
   const combinedQuery = [filters.geoQuery, filters.listingQuery].filter(Boolean).join(" ").trim();
   if (filters.geoQuery?.trim() || combinedQuery) {
-    onStatus?.("正在检索银滩片区与小区配套资料…");
+    onStatus?.("正在检索城市片区与小区配套资料…");
     const rag = await searchKnowledge(filters.geoQuery?.trim() || combinedQuery, {
       sceneId: "rental",
       cityId: filters.cityId,

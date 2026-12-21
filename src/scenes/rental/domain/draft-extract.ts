@@ -303,7 +303,7 @@ export function extractDraftByRules(input: {
 
   const summary =
     t.length >= 8
-      ? `${matchedCommunity ? `${matchedCommunity.name}` : "银滩"}实拍房源，${
+      ? `${matchedCommunity ? `${matchedCommunity.name}` : "小区"}实拍房源，${
           [layout, orientation, seaView ? "视野看海" : null, hasElevator ? "带电梯" : null]
             .filter(Boolean)
             .join("、") || "户型方正采光良好"
@@ -350,7 +350,7 @@ function buildExtractSystemPrompt(communities: readonly CommunityRef[]): string 
     district: c.districtName,
     ...(c.aliases.length ? { aliases: c.aliases } : {}),
   }));
-  return `你是乳山银滩房产录房信息抽取器。请根据商户提供的文字说明、实拍视频语音转写（ASR）和可选画面描述（VLM），输出严格合法的 JSON 对象（不要输出 Markdown 代码块）。
+  return `你是中介房产录房信息抽取器。请根据商户提供的文字说明、实拍视频语音转写（ASR）和可选画面描述（VLM），输出严格合法的 JSON 对象（不要输出 Markdown 代码块）。
 
 核心铁律：
 1. 信息冲突优先级：merchantNote（商户文字） > transcript（语音转写） > visualNotes（画面描述）。

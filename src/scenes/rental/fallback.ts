@@ -50,9 +50,9 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
     out.apply(res);
     out.say(
       action.name === "compare_winter"
-        ? "为您挑选了银滩冬季供暖口碑最好的几套房源，已按 30 天月租折后价算好，点击封面可看实拍视频："
+        ? "为您挑选冬季供暖口碑最好的几套房源，已按 30 天月租折后价算好，点击封面可看实拍视频："
         : action.name === "compare_buy"
-          ? "为您横向对比了乳山银滩热销的在售房源，可直接点详情或预约实地/视频看房："
+          ? "为您横向对比了热销的在售房源，可直接点详情或预约实地/视频看房："
           : action.name === "video_only"
             ? "以下房源均附带真实走拍视频，点击封面角标即可播放："
             : "为您精选了可按天/月灵活预订的旅居房源，点下方胶囊可一键切换天数或看海条件：",
@@ -320,7 +320,7 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
       out.say(`为您查到相关资料：${data.hits[0].excerpt}`);
       out.suggest(["对比过冬供暖好房", "按天/月租房推荐"]);
     } else {
-      out.say("目前知识库暂无这项核实资料，建议换个乳山银滩片区或小区问题试试，也可以直接让我帮您对比房源。");
+      out.say("目前知识库暂无这项核实资料，建议换个片区或小区问题试试，也可以直接让我帮您对比房源。");
       out.suggest(["对比过冬供暖好房", "对比热销海景房"]);
     }
     return;
@@ -353,7 +353,7 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
     out.say(
       intent === "SALE"
         ? `已根据您的需求筛出 ${count} 套在售房源横向对比，可点详情看实拍或直接约顾问看房：`
-        : `已结合银滩片区资料与实时空档，为您筛出 ${count} 套可住房源并算好${stayDays ? ` ${stayDays} 天` : ""}折扣价：`,
+        : `已结合片区资料与实时空档，为您筛出 ${count} 套可住房源并算好${stayDays ? ` ${stayDays} 天` : ""}折扣价：`,
     );
   } else {
     out.say("暂时没有找到完全匹配的房源，您可以放宽条件或点下方快捷入口看看热门推荐。");

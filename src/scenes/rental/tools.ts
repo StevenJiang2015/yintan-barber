@@ -17,7 +17,7 @@ import type { RentalCtx } from "./prompt";
 
 export const searchGeoKnowledgeTool = defineTool({
   name: "searchGeoKnowledge",
-  description: "查询银滩城市/片区/小区配套、气候、冬季供暖、早市、医院与避坑攻略（无资料时返回 grounded=false）",
+  description: "查询城市/片区/小区配套、气候、冬季供暖、早市、医院与避坑攻略（无资料时返回 grounded=false）",
   kind: "read",
   schema: z.object({
     query: z.string().min(2).max(120).describe("用户关心的片区、小区或生活配套问题"),
@@ -25,7 +25,7 @@ export const searchGeoKnowledgeTool = defineTool({
     communityId: z.string().optional().describe("可选小区 ID"),
   }),
   async run(ctx: RentalCtx, args, runtime) {
-    runtime?.status?.("正在检索银滩片区与小区权威资料…");
+    runtime?.status?.("正在检索片区与小区权威资料…");
     const res = await searchKnowledge(args.query, {
       sceneId: "rental",
       cityId: ctx.cityId,

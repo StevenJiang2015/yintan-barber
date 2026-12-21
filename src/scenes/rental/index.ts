@@ -102,7 +102,7 @@ function selectRentalModelTier(_ctx: RentalCtx, text: string): ModelTier {
 
 export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, RentalMessageCard>({
   id: RENTAL_SCENE_ID,
-  name: "银滩找房与旅居",
+  name: "二手房选房与找房",
   actionSchema: rentalActionSchema,
   tools: rentalTools,
   fallbackSuggestions: RENTAL_FALLBACK_SUGGESTIONS,

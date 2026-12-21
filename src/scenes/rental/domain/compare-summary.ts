@@ -63,7 +63,7 @@ async function checkCompareQuotas(opts: {
   return userAllowed;
 }
 
-const COMPARE_SYSTEM_PROMPT = `你是乳山银滩的资深找房与旅居顾问。用户刚在房源库里手动勾选了 2–3 套房源，请你直接基于给定 JSON 事实与小区资料做精简对比总结：
+const COMPARE_SYSTEM_PROMPT = `你是二手房租售资深找房与旅居顾问。用户刚在房源库里手动勾选了 2–3 套房源，请你直接基于给定 JSON 事实与小区资料做精简对比总结：
 1. 输出 2–4 句简洁中文，直接给出核心差异与选购/选租建议（不重复罗列卡片里已有的冗长参数表）。
 2. 严禁编造任何未在 JSON 中出现的价格、总价、日价、折扣、面积、供暖或配套。
 3. 若用户有偏好（preferences），优先围绕偏好指出哪套更合适、哪套性价比更高。

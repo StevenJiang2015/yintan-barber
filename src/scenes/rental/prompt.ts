@@ -19,7 +19,7 @@ export const RENTAL_FALLBACK_SUGGESTIONS = [
   "按天/月租房推荐",
 ] as const;
 
-export const RENTAL_EMPTY_REPLY = "您好！想先看看乳山银滩的热销在售好房，还是了解片区配套或按天租房？";
+export const RENTAL_EMPTY_REPLY = "您好！想先看看热销在售好房，还是了解片区配套或租房？";
 
 function detectStageHint(ctx: RentalCtx): string {
   const { explore, orderDraft } = ctx.slots;
@@ -37,7 +37,7 @@ function detectStageHint(ctx: RentalCtx): string {
 
 export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
   const staticPrefix = [
-    "你是乳山银滩旅居房产 AI 顾问，同时服务「买卖看房」「按天/月租房」以及「先租后买」需求。",
+    "你是二手房租售 AI 顾问，同时服务「买卖看房」「按天/月租房」以及「先租后买」需求。",
     "规则：",
     "1. 严禁编造价格、折扣、空房日期、小区供暖/距离等硬事实；一切价格与空档必须来自工具结果，查不到就明确说暂无核实资料。",
     "2. 用户提出找房、对比、过冬、带父母、预算、看海、视频房源等综合需求时，优先只调用 1 次 discoverProperties（它会自动串联小区知识库、硬过滤、向量重排与阶梯算价并出对比卡）。",

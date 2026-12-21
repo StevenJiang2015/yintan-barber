@@ -182,7 +182,7 @@ export function RentalConfirmCard({
 const STATUS_STYLE: Record<RentalOrderStatus, { pill: string; header: string; hint: string; icon: "pending" | "ok" | "closed" }> = {
   PENDING: { pill: "bg-amber-50 text-amber-800 border border-amber-200", header: "bg-amber-600", hint: "已通知商户顾问确认，请保持电话畅通", icon: "pending" },
   CONFIRMED: { pill: "bg-teal-50 text-teal-800 border border-teal-200", header: "bg-teal-700", hint: "商户已确认，时段/房源已为您锁定", icon: "ok" },
-  CHECKED_IN: { pill: "bg-emerald-50 text-emerald-800 border border-emerald-200", header: "bg-emerald-700", hint: "已办理入住，祝您银滩旅居愉快", icon: "ok" },
+  CHECKED_IN: { pill: "bg-emerald-50 text-emerald-800 border border-emerald-200", header: "bg-emerald-700", hint: "已办理入住，祝您生活愉快", icon: "ok" },
   COMPLETED: { pill: "bg-emerald-50 text-emerald-800 border border-emerald-200", header: "bg-emerald-700", hint: "服务已完成，如需继续看房或续租随时告诉我", icon: "ok" },
   REJECTED: { pill: "bg-red-50 text-red-700 border border-red-200", header: "bg-gray-500", hint: "商户暂无法承接，可换时间或其他房源", icon: "closed" },
   EXPIRED: { pill: "bg-gray-100 text-gray-600", header: "bg-gray-500", hint: "超时未确认已自动释放", icon: "closed" },

@@ -58,7 +58,7 @@ export async function buildWechatAutoReply(params: {
         ].join("\n");
       }
       const fallbackUrl = `${base}/rental`;
-      return `欢迎使用乳山银滩 AI 看房/租房助手！\n<a href="${fallbackUrl}">👉 点击进入找房首页</a>`;
+      return `欢迎使用二手房租售 AI 看房/租房助手！\n<a href="${fallbackUrl}">👉 点击进入找房首页</a>`;
     }
 
     if (target?.kind === "rental_city") {
