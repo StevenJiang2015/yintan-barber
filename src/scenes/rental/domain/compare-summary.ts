@@ -2,9 +2,10 @@ import type { LlmChatClient } from "@/core/agent/runner";
 import type { ToolFacts } from "@/core/agent/tool";
 import { createFactLedger, FACT_CHECK_NOTICE_TEXT, recordFacts, verifyTurnFacts } from "@/core/agent/verify";
 import type { KnowledgeSourcesCardData } from "@/core/cards";
+import { env } from "@/core/env";
 import { getLlmClient, isLlmEnabled, resolveModel, type TokenUsage } from "@/core/llm";
 import { loadEntitlement } from "@/core/plan";
-import { checkDailyAiQuota, consumeQuota } from "@/core/quota";
+import { consumeAiGuardQuotas, consumeQuota, refundQuota } from "@/core/quota";
 import { searchKnowledge } from "@/core/rag";
 import type { TurnTraceMeta } from "@/core/scene";
 import { fmtPrice, todaySh } from "@/core/time";
@@ -16,13 +17,50 @@ import {
 } from "../cards";
 import { comparePropertiesByIds } from "./discovery";
 
-/** 私域态按商户套餐 aiCompareDay 扣减每日 AI 对比额度；聚合态（无商户）直接放行 */
-async function consumeProviderAiCompare(providerId: string | undefined): Promise<boolean> {
-  if (!providerId) return true;
-  const ent = await loadEntitlement(providerId);
-  if (!ent || ent.state === "LAPSED") return false;
-  const res = await consumeQuota(`ai:compare:${todaySh()}:p:${providerId}`, ent.limits.aiCompareDay, 25 * 3600 * 1000);
-  return res.allowed;
+/**
+ * 对比摘要配额校验（严格在 RAG embedding 与 LLM 之前执行）：
+ * 1. 先检查商户状态与商户/聚合态日额度（LAPSED 或超额时绝不误扣用户个人配额）；
+ * 2. 再校验用户个人（+ IP / 全局）日配额；
+ * 3. 若用户/IP/全局被拒，回退本次预扣的商户/聚合态额度，避免超额用户反过来耗尽商户额度。
+ */
+async function checkCompareQuotas(opts: {
+  scopeProviderId?: string;
+  userId: string;
+  ip?: string;
+  consumeAiQuota?: () => Promise<boolean>;
+}): Promise<boolean> {
+  const day = todaySh();
+  const ttl = 25 * 3600 * 1000;
+  let compareKey: string | undefined;
+  let compareRefundable = false;
+
+  if (opts.scopeProviderId) {
+    const ent = await loadEntitlement(opts.scopeProviderId);
+    if (!ent || ent.state === "LAPSED") return false;
+    compareKey = `ai:compare:${day}:p:${opts.scopeProviderId}`;
+    if (ent.limits.aiCompareDay > 0) {
+      const res = await consumeQuota(compareKey, ent.limits.aiCompareDay, ttl);
+      if (!res.allowed) return false;
+      compareRefundable = true;
+    }
+  } else {
+    const aggLimit = env().AI_COMPARE_DAILY_AGG_QUOTA;
+    compareKey = `ai:compare:${day}:agg`;
+    if (aggLimit > 0) {
+      const res = await consumeQuota(compareKey, aggLimit, ttl);
+      if (!res.allowed) return false;
+      compareRefundable = true;
+    }
+  }
+
+  const userAllowed = opts.consumeAiQuota
+    ? await opts.consumeAiQuota()
+    : await consumeAiGuardQuotas({ userId: opts.userId, sceneId: RENTAL_SCENE_ID, ip: opts.ip });
+
+  if (!userAllowed && compareRefundable && compareKey) {
+    await refundQuota(compareKey);
+  }
+  return userAllowed;
 }
 
 const COMPARE_SYSTEM_PROMPT = `你是乳山银滩的资深找房与旅居顾问。用户刚在房源库里手动勾选了 2–3 套房源，请你直接基于给定 JSON 事实与小区资料做精简对比总结：
@@ -117,6 +155,8 @@ export async function summarizeSelectedComparison(opts: {
   stayDays?: number;
   preferences?: RentalSlots["preferences"];
   userId: string;
+  /** 可信客户端 IP（来自反向代理 X-Real-IP，供分层 AI 日配额使用） */
+  ip?: string;
   onStatus?: (msg: string) => void;
   onDelta?: (chunk: string) => void;
   onReset?: () => void;
@@ -152,12 +192,25 @@ export async function summarizeSelectedComparison(opts: {
     };
   }
 
-  // 检索所选房源所属小区的共享 RAG 亮点（纯同城共享知识，无跨商户风险）
+  const canUseLlm = opts.client ? true : isLlmEnabled();
+  // 先校验商户/聚合态与分层 AI 配额，再决定是否调用付费 Embedding 与 LLM（mock 或超配额时纯词法 + 确定性摘要）
+  const quotaAllowed = canUseLlm
+    ? await checkCompareQuotas({
+        scopeProviderId: opts.scopeProviderId,
+        userId: opts.userId,
+        ip: opts.ip,
+        consumeAiQuota: opts.consumeAiQuota,
+      })
+    : false;
+  const allowPaidAi = canUseLlm && quotaAllowed;
+
+  // 检索所选房源所属小区的共享 RAG 亮点（纯同城共享知识，无跨商户风险；不可用付费 AI 时跳过 Embedding）
   const communityNames = [...new Set(compared.items.map((p) => p.communityName))];
   const rag = await searchKnowledge(`${communityNames.join(" ")} 配套 特点 供暖`, {
     sceneId: RENTAL_SCENE_ID,
     cityId: opts.cityId,
     topK: 3,
+    skipEmbed: !allowPaidAi,
   }).catch(() => ({ grounded: false as const, topScore: 0, mode: "lexical" as const, hits: [] }));
 
   const ragTopScore = rag.topScore || null;
@@ -185,7 +238,6 @@ export async function summarizeSelectedComparison(opts: {
   opts.onAggregated?.({ items: compared.items, stayRange: compared.stayRange, sourcesCard });
 
   const fallbackText = buildDeterministicComparisonSummary(compared.items, opts.intent, compared.stayRange?.days ?? opts.stayDays);
-  const canUseLlm = opts.client ? true : isLlmEnabled();
 
   if (!canUseLlm) {
     opts.onDelta?.(fallbackText);
@@ -198,12 +250,6 @@ export async function summarizeSelectedComparison(opts: {
       traceMeta: { channel: "action", fallbackReason: "llm_mock", ragTopScore },
     };
   }
-
-  const userQuotaAllowed = opts.consumeAiQuota
-    ? await opts.consumeAiQuota()
-    : (await checkDailyAiQuota(opts.userId, RENTAL_SCENE_ID)).allowed;
-  // 私域态额外按商户套餐的每日 AI 对比额度计量（防止换号刷商户成本）；LAPSED 直接走确定性对比
-  const quotaAllowed = userQuotaAllowed && (await consumeProviderAiCompare(opts.scopeProviderId));
 
   if (!quotaAllowed) {
     opts.onDelta?.(fallbackText);

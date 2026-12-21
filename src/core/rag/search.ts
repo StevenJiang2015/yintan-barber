@@ -225,6 +225,8 @@ export type RagSearchOptions = RagFilter & {
   topK?: number;
   minScore?: number;
   retriever?: ChunkRetriever;
+  /** 跳过付费 Embedding 调用，直接走纯 Bigram 词法检索（用于降级、mock 与超配额路径） */
+  skipEmbed?: boolean;
 };
 
 /** 通用共享知识检索入口（Metadata 强过滤 + 混合 RRF + V4a 依据门控） */
@@ -238,7 +240,7 @@ export async function searchKnowledge(query: string, opts: RagSearchOptions): Pr
       communityId: opts.communityId,
       category: opts.category,
     }),
-    embedQuery(query).catch(() => [] as number[]),
+    opts.skipEmbed ? Promise.resolve([] as number[]) : embedQuery(query).catch(() => [] as number[]),
   ]);
 
   return rankChunks({

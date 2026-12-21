@@ -111,7 +111,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 class Out<TCard> implements TurnWriter<TCard> {
   turn: Turn<TCard> = { content: "", cards: [], suggestions: [] };
   hasStreamedContent = false;
-  constructor(private emit: Emit<TCard>) {}
+  constructor(private emit: Emit<TCard>, public readonly clientIp?: string) {}
 
   say(text: string) {
     if (!text) return;
@@ -204,8 +204,9 @@ export async function runSceneAction<Ctx, TSlots extends Record<string, unknown>
   ctx: Ctx,
   action: TAction,
   emit: Emit<TCard>,
+  opts?: { clientIp?: string },
 ): Promise<Turn<TCard>> {
-  const out = new Out(emit);
+  const out = new Out(emit, opts?.clientIp);
   try {
     await scene.runAction(ctx, action, out);
   } catch (err) {

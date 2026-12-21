@@ -6,7 +6,7 @@ import type { StreamEvent } from "../cards";
 import { appendMessage, getConversation, saveSlots } from "../conversation";
 import { fail } from "../http";
 import { recordAgentTrace } from "../llm";
-import { checkDailyAiQuota, checkRateLimit } from "../quota";
+import { checkRateLimit, consumeAiGuardQuotas } from "../quota";
 import { DEFAULT_SCENE_SCOPE, type Scene, type TurnTraceMeta } from "../scene";
 import { maybeRefreshSummary } from "./context";
 import { runSceneAction, runSceneTextWithMeta, type RunMeta } from "./runner";
@@ -25,6 +25,8 @@ export type ChatEnvelope = z.infer<typeof chatEnvelopeSchema>;
 export type HandleChatOptions = {
   /** 可选后台任务调度器（Next.js Route Handler 中传 after，测试中缺省直接忽略或异步执行） */
   scheduleBackground?: (fn: () => Promise<void> | void) => void;
+  /** 可信客户端 IP（来自反向代理 X-Real-IP，供分层 AI 日配额使用） */
+  ip?: string;
 };
 
 export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots extends Record<string, unknown>, TAction, TCard>(
@@ -80,13 +82,13 @@ export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots exten
       try {
         const turn =
           action !== undefined
-            ? await runSceneAction(scene, ctx, action, emit).then((t) => {
+            ? await runSceneAction(scene, ctx, action, emit, { clientIp: opts.ip }).then((t) => {
                 actionMeta = t.traceMeta;
                 return t;
               })
             : await runSceneTextWithMeta(scene, ctx, conv.id, input.text!, emit, {
                 summary: conv.summary,
-                consumeAiQuota: async () => (await checkDailyAiQuota(user.id, scene.id)).allowed,
+                consumeAiQuota: () => consumeAiGuardQuotas({ userId: user.id, sceneId: scene.id, ip: opts.ip }),
               }).then((r) => {
                 meta = r.meta;
                 return r.turn;
@@ -129,7 +131,7 @@ export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots exten
             ok,
             fallbackReason: isAction ? (actionMeta?.fallbackReason ?? null) : (meta?.fallbackReason ?? null),
           });
-          if (ok && action === undefined) {
+          if (ok && action === undefined && meta?.channel === "llm") {
             await maybeRefreshSummary(conv.id);
           }
         });

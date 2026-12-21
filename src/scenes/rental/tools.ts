@@ -32,6 +32,7 @@ export const searchGeoKnowledgeTool = defineTool({
       districtId: args.districtId,
       communityId: args.communityId,
       topK: 4,
+      skipEmbed: runtime?.skipEmbed,
     });
     if (!res.grounded) {
       return {
@@ -104,6 +105,7 @@ export const discoverPropertiesTool = defineTool({
         checkOut: args.checkOut,
         stayDays: args.stayDays,
         limit: 3,
+        skipEmbed: runtime?.skipEmbed,
       },
       runtime?.status,
     );

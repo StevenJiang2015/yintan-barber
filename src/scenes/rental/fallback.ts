@@ -45,7 +45,7 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
               ? { listingQuery: "拎包入住 电梯", stayDays: 7 }
               : { listingQuery: "实拍视频", hasVideo: true, stayDays: intent === "RENT" ? 7 : undefined }),
       },
-      { status: (m) => out.status?.(m) },
+      { status: (m) => out.status?.(m), skipEmbed: true },
     );
     out.apply(res);
     out.say(
@@ -74,7 +74,7 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
         hasCentralHeating: action.hasCentralHeating,
         bedrooms: action.bedrooms,
       },
-      { status: (m) => out.status?.(m) },
+      { status: (m) => out.status?.(m), skipEmbed: true },
     );
     out.apply(res);
     out.say(
@@ -112,6 +112,7 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
         stayDays: action.stayDays ?? ctx.slots.explore?.stayDays,
         preferences: ctx.slots.preferences,
         userId: ctx.user.id,
+        ip: out.clientIp,
         onStatus: (m) => out.status?.(m),
         onAggregated: ({ items, stayRange, sourcesCard }) => {
           const cards: Card[] = [{ type: "property_comparison", intent, stayRange, items }];
@@ -312,7 +313,7 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
   // 3. 纯片区/配套咨询（未提及找房/对比/买/租具体户型）
   const asksInfoOnly = /供暖|早市|买菜|医院|气候|交通|怎么样|攻略|避坑/.test(t) && !/房源|对比|推荐|几套|居|租|买|多少钱/.test(t);
   if (asksInfoOnly) {
-    const res = await searchGeoKnowledgeTool.execute(ctx, { query: t }, { status: (m) => out.status?.(m) });
+    const res = await searchGeoKnowledgeTool.execute(ctx, { query: t }, { status: (m) => out.status?.(m), skipEmbed: true });
     out.apply(res);
     const data = res.result as { grounded: boolean; hits?: { title: string; excerpt: string }[] };
     if (data.grounded && data.hits?.length) {
@@ -343,7 +344,7 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
       hasVideo: /视频|实拍/.test(t) ? true : undefined,
       stayDays,
     },
-    { status: (m) => out.status?.(m) },
+    { status: (m) => out.status?.(m), skipEmbed: true },
   );
   out.apply(res);
 

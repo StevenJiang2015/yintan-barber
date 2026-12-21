@@ -23,9 +23,11 @@ export type ToolOutput<TCard = never> = {
   facts?: ToolFacts;
 };
 
-/** 工具执行期可选运行时回调（如向前端推送 status 进度提示） */
+/** 工具执行期可选运行时回调与开关（如向前端推送 status 进度提示、降级路径跳过 Embedding） */
 export type ToolRuntime = {
   status?: (text: string) => void;
+  /** 跳过付费 Embedding 调用（用于 0-Token 快捷动作、mock 与超配额降级路径） */
+  skipEmbed?: boolean;
 };
 
 export interface ToolDef<Ctx, out TCard = never> {

@@ -67,6 +67,8 @@ export type DiscoverFilters = {
   checkOut?: string;
   stayDays?: number;
   limit?: number;
+  /** 跳过付费 Embedding 调用，仅走纯 Bigram 词法检索（用于 0-Token 快捷动作与降级路径） */
+  skipEmbed?: boolean;
 };
 
 export type DiscoverResult = {
@@ -358,6 +360,7 @@ export async function discoverProperties(
       sceneId: "rental",
       cityId: filters.cityId,
       topK: 4,
+      skipEmbed: filters.skipEmbed,
     });
     ragTopScore = rag.topScore;
     if (rag.grounded) {

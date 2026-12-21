@@ -71,6 +71,51 @@ export async function checkDailyAiQuota(userId: string, sceneId: string, limit =
   return consumeQuota(`ai:day:${day}:${sceneId}:${userId}`, limit, 25 * 3600 * 1000);
 }
 
+/**
+ * AI 调用分层日配额（上海时区自然日，TTL 25 小时）：
+ * 顺序为 单用户 → 单 IP（有可信 X-Real-IP 时）→ 平台全局。
+ * 任一层超限即返回 false（由调用方静默降级至规则引擎）；后层被拒时回退前层计数，避免误扣。
+ */
+export async function consumeAiGuardQuotas(opts: {
+  userId: string;
+  sceneId: string;
+  ip?: string;
+}): Promise<boolean> {
+  const e = env();
+  const day = todaySh();
+  const ttl = 25 * 3600 * 1000;
+
+  const userKey = `ai:day:${day}:${opts.sceneId}:${opts.userId}`;
+  const userRefundable = e.AI_DAILY_QUOTA > 0;
+  if (userRefundable) {
+    const u = await consumeQuota(userKey, e.AI_DAILY_QUOTA, ttl);
+    if (!u.allowed) return false;
+  }
+
+  const ip = opts.ip?.trim().slice(0, 64);
+  const ipKey = ip ? `ai:day:${day}:ip:${ip}` : undefined;
+  const ipRefundable = Boolean(ipKey && e.AI_DAILY_IP_QUOTA > 0);
+  if (ipRefundable && ipKey) {
+    const r = await consumeQuota(ipKey, e.AI_DAILY_IP_QUOTA, ttl);
+    if (!r.allowed) {
+      if (userRefundable) await refundQuota(userKey);
+      return false;
+    }
+  }
+
+  const globalKey = `ai:day:${day}:global`;
+  if (e.AI_DAILY_GLOBAL_QUOTA > 0) {
+    const g = await consumeQuota(globalKey, e.AI_DAILY_GLOBAL_QUOTA, ttl);
+    if (!g.allowed) {
+      if (ipRefundable && ipKey) await refundQuota(ipKey);
+      if (userRefundable) await refundQuota(userKey);
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /** 清理已过期的 QuotaCounter 桶记录（挂载至 /api/cron/tick） */
 export async function purgeExpiredQuotas(): Promise<number> {
   const res = await db.quotaCounter.deleteMany({

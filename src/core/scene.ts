@@ -52,6 +52,8 @@ export type ScenePromptParts = {
 /** 对话单轮输出写入器：支持流式边生成边推送到前端，结束后统一落库 */
 export interface TurnWriter<TCard> {
   readonly turn: Turn<TCard>;
+  /** 可信客户端 IP（来自反向代理 X-Real-IP，供动作内 AI 配额限流；本地无该头时为空） */
+  readonly clientIp?: string;
   say(text: string): void;
   status?(text: string): void;
   reset?(): void;

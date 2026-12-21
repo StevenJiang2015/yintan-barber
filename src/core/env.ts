@@ -16,6 +16,12 @@ const schema = z.object({
   LLM_EMBED_MODEL: z.string().default("text-embedding-v3"),
   LLM_EMBED_DIMENSIONS: z.coerce.number().int().min(64).max(2048).default(512),
   AI_DAILY_QUOTA: z.coerce.number().int().min(0).default(30),
+  /** 单 IP 每日 AI 调用配额（防止丢 Cookie 换号绕过单用户日配额；0 表示不限制） */
+  AI_DAILY_IP_QUOTA: z.coerce.number().int().min(0).default(120),
+  /** 平台全局每日 AI 调用硬上限（所有用户、场景共用，防分布式刷账单；0 表示不限制） */
+  AI_DAILY_GLOBAL_QUOTA: z.coerce.number().int().min(0).default(2000),
+  /** 聚合态（无商户参数）每日 AI 对比摘要上限（0 表示不限制） */
+  AI_COMPARE_DAILY_AGG_QUOTA: z.coerce.number().int().min(0).default(500),
 
   WECHAT_MODE: z.enum(["off", "test", "prod"]).default("off"),
   WECHAT_APPID: z.string().default(""),
