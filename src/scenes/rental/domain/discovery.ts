@@ -18,7 +18,7 @@ import {
 } from "../cards";
 import { filterAvailablePropertyIds } from "./availability";
 import { addIsoDays, diffIsoDays, parseRentConfig, parseSaleConfig } from "./config";
-import { buildPropertySearchText, toRentalMediaItems } from "./media";
+import { buildPropertyBaseSearchText, buildPropertySearchText, findTranscriptMatchSnippet, toRentalMediaItems } from "./media";
 import { calculateStayQuote, currentDailyFromCents, factsFromQuote, formatSalePriceText } from "./pricing";
 
 export const DEFAULT_CITY_ID = "yintan";
@@ -274,23 +274,25 @@ async function queryHardFiltered(
   return rows;
 }
 
-/** 房源纯语义重排（复用 core/rag 余弦 + 中文 Bigram 混合打分，融合小区 RAG 命中加权与视频 caption） */
+/** 房源纯语义重排（复用 core/rag 余弦 + 中文 Bigram 混合打分，融合小区 RAG 命中加权与视频 caption/aiSummary/transcript） */
 async function rerankProperties(
   rows: readonly PropertyFullRow[],
   params: {
     queryText: string;
     ragCommunityIds: ReadonlySet<string>;
     ragDistrictIds: ReadonlySet<string>;
+    skipEmbed?: boolean;
   },
 ): Promise<{ row: PropertyFullRow; score: number; reason?: string }[]> {
   if (!rows.length) return [];
   const q = params.queryText.trim();
   const qBigrams = q ? chineseBigrams(q) : [];
-  const qVec = q ? await embedQuery(q).catch(() => [] as number[]) : [];
+  const qVec = q && !params.skipEmbed ? await embedQuery(q).catch(() => [] as number[]) : [];
   const hasVec = qVec.length > 0 && rows.some((r) => r.descriptionEmbedding.length === qVec.length);
 
   return rows
     .map((row) => {
+      const baseTextLower = buildPropertyBaseSearchText(row).toLowerCase();
       const searchText = buildPropertySearchText(row).toLowerCase();
       let lex = 0;
       if (qBigrams.length) {
@@ -311,11 +313,17 @@ async function rerankProperties(
         score += 0.12;
         reasons.push(`位于推荐片区「${row.district.name}」`);
       }
+      if (q) {
+        const snippet = findTranscriptMatchSnippet(q, row.media, baseTextLower);
+        if (snippet) {
+          reasons.push(`视频口播提及「${snippet}」`);
+        }
+      }
       if (row.hasVideo) {
         score += 0.03;
       }
 
-      return { row, score, reason: reasons[0] };
+      return { row, score, reason: reasons.length ? reasons.join(" · ") : undefined };
     })
     .sort((a, b) => b.score - a.score || a.row.sort - b.row.sort);
 }
@@ -456,6 +464,7 @@ export async function discoverProperties(
     queryText: combinedQuery,
     ragCommunityIds,
     ragDistrictIds,
+    skipEmbed: filters.skipEmbed,
   });
 
   const picked = ranked.slice(0, limit);

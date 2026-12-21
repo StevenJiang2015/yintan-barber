@@ -106,7 +106,7 @@ async function syncPropertyEmbeddings(opts: { force?: boolean } = {}) {
     include: {
       community: { select: { name: true, aliases: true, hasCentralHeating: true, tags: true } },
       district: { select: { name: true } },
-      media: { where: { moderationStatus: "APPROVED" }, select: { caption: true, aiSummary: true } },
+      media: { where: { moderationStatus: "APPROVED" }, select: { caption: true, aiSummary: true, transcript: true } },
     },
   });
   if (!props.length) return;
@@ -125,7 +125,7 @@ async function syncPropertyEmbeddings(opts: { force?: boolean } = {}) {
     updated++;
   }
   console.log(
-    `🏠 已刷新 ${updated} 套房源的纯语义向量（其中空向量补算 ${emptyBefore} 套，force=${Boolean(opts.force)}，融合视频 caption/aiSummary，不含价格与档期）`,
+    `🏠 已刷新 ${updated} 套房源的纯语义向量（其中空向量补算 ${emptyBefore} 套，force=${Boolean(opts.force)}，融合视频 caption/aiSummary/transcript，不含价格与档期）`,
   );
 }
 

@@ -27,6 +27,7 @@ export const rentalImportMediaSchema = z.object({
   height: z.number().int().positive().max(10000).nullable().optional(),
   caption: z.string().trim().max(300).nullable().optional(),
   aiSummary: z.string().trim().max(600).nullable().optional(),
+  transcript: z.string().trim().max(2000).nullable().optional(),
   moderationStatus: z.enum(["PENDING", "APPROVED", "REJECTED"]).default("APPROVED"),
   sort: z.number().int().min(0).max(9999).default(0),
 });
@@ -173,7 +174,7 @@ export async function refreshPropertyEmbeddings(
       media: {
         where: { moderationStatus: "APPROVED" },
         orderBy: { sort: "asc" },
-        select: { caption: true, aiSummary: true },
+        select: { caption: true, aiSummary: true, transcript: true },
       },
     },
   });
@@ -337,6 +338,7 @@ export async function upsertRentalBundleTx(
           height: m.height ?? null,
           caption: m.caption ?? null,
           aiSummary: m.aiSummary ?? null,
+          transcript: m.transcript ?? null,
           moderationStatus: m.moderationStatus,
           sort: m.sort,
         };

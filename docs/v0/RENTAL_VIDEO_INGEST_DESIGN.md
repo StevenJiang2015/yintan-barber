@@ -647,3 +647,27 @@ npx tsx scripts/rental-video-import.ts \
    - 纯朋友圈文案（无视频）→ 命中 `TEXT_ONLY`，跳过 ASR 直接出草稿；
    - 确认上架后，`Property.hasVideo === true`，且 `PropertyMedia.aiSummary` 已写入并参与 `buildPropertySearchText`。
 4. **工程基线**：`npm run typecheck`、`npm run lint`（零跨层耦合报错）、`npm run test:scene`、`npm run test:rental` 全绿。
+
+---
+
+## 十、已落地增量：视频口播 `transcript` 脱敏检索与命中片段透出
+
+> 状态：已落地并迁移（2026-12-22，迁移 `20261222011000_property_media_transcript`）。
+
+### 10.1 解决的问题
+仅靠 LLM 提炼的 `PropertyMedia.aiSummary` 会丢失视频口播里的长尾细节（例如“阳台宽敞能晒被子”“配了洗碗机和烘干机”“电动晾衣架”“步行三分钟到早市”）。将经脱敏清洗后的 `transcript` 一并纳入房源检索，使客户在复合找房中可以直接按视频原话里的生活场景与设施关键词搜出对应房源。
+
+### 10.2 技术实现要点
+1. **数据模型（[`prisma/schema.prisma`](../../prisma/schema.prisma)）**
+   - `PropertyMedia` 新增可选字段 `transcript String?`，仅用于后端向量生成、Bigram 词法匹配与命中片段提取。
+   - **安全与隐私边界**：`toRentalMediaItems()` 不向前端卡片 JSON 下发 `transcript`，防止对话历史膨胀或暴露完整口播全文；原始未脱敏 `transcript` 仍只保留在 `RentalListingDraft` 供商家 10 秒核对确认。
+2. **入库脱敏清洗（[`src/scenes/rental/domain/media.ts`](../../src/scenes/rental/domain/media.ts)）**
+   - 新增纯函数 `sanitizeTranscriptForSearch()`：按分句（`，,；;。！？!?\n`）剔除包含手机号、座机、微信/联系方式、数值及中文口语价格（如 `急售24.8万`、`一天两百六`）以及本地演示占位符（`（本地演示...`）的分句，仅保留稳定的房源与生活配套描述，避免易变价格与隐私信息污染语义向量。
+   - `publishListingDraft()` 上架时自动将 `sanitizeTranscriptForSearch(draft.transcript)` 写入 `VIDEO` 类型 `PropertyMedia.transcript`。
+   - `importRentalBundle()`（`rentalImportMediaSchema`）与 `scripts/kb-sync.ts` 同步支持读写 `transcript`。
+3. **搜索融合与推荐理由透出（[`src/scenes/rental/domain/media.ts`](../../src/scenes/rental/domain/media.ts)、[`src/scenes/rental/domain/discovery.ts`](../../src/scenes/rental/domain/discovery.ts)）**
+   - `buildPropertySearchText()` 拼接 `caption + aiSummary + transcript`，同时参与 `Property.descriptionEmbedding`（0.65 余弦相似度）与中文 Bigram 词法重排（0.35）；另拆出 `buildPropertyBaseSearchText()`（不含 `transcript`）。
+   - `findTranscriptMatchSnippet()`：仅当用户查询词中存在**基础描述未覆盖的二元/英文词元（长度 ≥2）**且确实命中视频口播时，提取对应短句（超 26 字自动居中截取并加 `…`），以 `视频口播提及「…」` 拼入 `matchReason`；正常搜索“海景”“两居”等已有字段词时不会产生重复噪声。
+   - `rerankProperties()` 补齐 `skipEmbed: filters.skipEmbed` 透传，确保 `quick` 与 `daily_quota` / `mock` 降级路径零付费 Embedding 调用。
+4. **测试覆盖**
+   - [`scripts/merchant-ingest.test.ts`](../../scripts/merchant-ingest.test.ts) 用例 6 覆盖：`sanitizeTranscriptForSearch` 脱敏、`findTranscriptMatchSnippet` 去噪与精准取句、`buildPropertySearchText` 融合、草稿发布落库、`toRentalMediaItems` 不泄露，以及 `discoverProperties(..., { skipEmbed: true })` 端到端命中并透出 `视频口播提及「…」`。

@@ -570,6 +570,8 @@ model PropertyMedia {
   height           Int?
   caption          String?
   aiSummary        String?
+  /// 经脱敏（去价格/电话）的视频语音转写文本，仅用于后端语义检索与 Bigram 匹配，不下发前端卡片
+  transcript       String?
   moderationStatus MediaModerationStatus @default(APPROVED)
   sort             Int                   @default(0)
   createdAt        DateTime              @default(now()) @db.Timestamptz(3)

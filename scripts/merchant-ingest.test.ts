@@ -17,6 +17,7 @@ process.env.OSS_ACCESS_KEY_SECRET = "test-sk";
 import { db } from "../src/core/db";
 import { HttpError } from "../src/core/http";
 import { signOssGetUrl, signOssPostPolicy } from "../src/core/media";
+import { discoverProperties, DEFAULT_CITY_ID } from "../src/scenes/rental/domain/discovery";
 import {
   buildKeyframeOffsetsMs,
   computeMissingFields,
@@ -25,6 +26,12 @@ import {
   extractListingDraft,
 } from "../src/scenes/rental/domain/draft-extract";
 import { publishListingDraft } from "../src/scenes/rental/domain/draft-publish";
+import {
+  buildPropertySearchText,
+  findTranscriptMatchSnippet,
+  sanitizeTranscriptForSearch,
+  toRentalMediaItems,
+} from "../src/scenes/rental/domain/media";
 import { quickUpdateMerchantProperty } from "../src/scenes/rental/domain/merchant-properties";
 import { getMerchantOverview } from "../src/scenes/rental/domain/overview";
 import { createViewingStaff, updateViewingStaff } from "../src/scenes/rental/domain/staff";
@@ -314,6 +321,124 @@ test("5. AI 视频录房全链路（第 1 项）：ASR/VLM 兜底、废弃防回
   } finally {
     if (draftIds.length) await db.rentalListingDraft.deleteMany({ where: { id: { in: draftIds } } });
     if (propertyIds.length) await db.property.deleteMany({ where: { id: { in: propertyIds } } });
+  }
+});
+
+test("6. 视频口播 transcript 脱敏、检索命中透出推荐理由与 skipEmbed 透传", async () => {
+  // 6a. 纯函数：脱敏剔除价格/电话/联系方式/本地演示占位符，保留房源与生活配套细节
+  const raw =
+    "今天带大家看海景花园。阳台宽敞能晒被子，厨房配了洗碗机和烘干机，步行三分钟到早市。业主急售24.8万，夏天短租一天两百六，联系电话13800138000，加我微信看细节。";
+  const cleaned = sanitizeTranscriptForSearch(raw);
+  assert.ok(cleaned);
+  assert.ok(cleaned.includes("阳台宽敞能晒被子"));
+  assert.ok(cleaned.includes("配了洗碗机和烘干机"));
+  assert.ok(cleaned.includes("步行三分钟到早市"));
+  assert.ok(!cleaned.includes("24.8"));
+  assert.ok(!cleaned.includes("两百六"));
+  assert.ok(!cleaned.includes("13800138000"));
+  assert.ok(!cleaned.includes("微信"));
+  assert.equal(sanitizeTranscriptForSearch("（本地演示转写）海景花园两居"), null);
+
+  // 6b. 纯函数：仅命中基础描述已有词时不产生重复噪声，命中口播独有细节时精准提取片段
+  const baseTextLower = "海景花园 电梯两居 南北通透 海景 看海".toLowerCase();
+  const media = [{ type: "VIDEO", transcript: cleaned }];
+  assert.equal(findTranscriptMatchSnippet("海景 两居", media, baseTextLower), undefined);
+  assert.equal(findTranscriptMatchSnippet("想找能晒被子的房子", media, baseTextLower), "阳台宽敞能晒被子");
+  assert.equal(findTranscriptMatchSnippet("想找配了烘干机的房子", media, baseTextLower), "厨房配了洗碗机和烘干机");
+
+  const searchText = buildPropertySearchText({
+    title: "海景花园两居",
+    subtitle: "",
+    layout: "2室1厅1卫",
+    floorInfo: "中楼层",
+    orientation: "南北通透",
+    hasElevator: true,
+    seaView: true,
+    amenities: [],
+    highlights: [],
+    description: "精装好房",
+    community: { name: "海景花园", aliases: [], hasCentralHeating: true, tags: [] },
+    district: { name: "西区" },
+    media: [{ caption: "实拍", aiSummary: "采光好", transcript: cleaned }],
+  });
+  assert.ok(searchText.includes("洗碗机"));
+
+  // 6c. 端到端：草稿上架写入脱敏 transcript → 前端卡片不下发 → discoverProperties 搜口播独有词精准命中
+  const stamp = Date.now();
+  let draftId: string | undefined;
+  let propertyId: string | undefined;
+  const noEmbed = async (texts: readonly string[]) => texts.map(() => [] as number[]);
+
+  try {
+    const draft = await db.rentalListingDraft.create({
+      data: {
+        providerId: PROVIDER,
+        createdByUserId: "test-owner",
+        cityId: DEFAULT_CITY_ID,
+        status: "READY",
+        videoKey: `providers/${PROVIDER}/videos/202612/transcript-${stamp}.mp4`,
+        posterKey: `providers/${PROVIDER}/posters/202612/transcript-${stamp}.jpg`,
+        videoDurationSec: 45,
+        transcript:
+          "进门左手边是独立衣帽间，阳台装了电动晾衣架和洗碗机，急售25万，电话13900139000。",
+        draftPayload: {
+          communityId: "comm-haijing-huayuan",
+          title: `海景花园口播检索测试-${stamp}`,
+          layout: "2室1厅1卫",
+          bedrooms: 2,
+          areaSqm: 82,
+          hasElevator: true,
+          seaView: true,
+          saleEnabled: true,
+          saleConfig: { listPriceWan: 25, propertyRights: "70年大产权", negotiable: true },
+          rentEnabled: false,
+          mediaCaption: "室内实拍",
+          mediaAiSummary: "采光好、南北通透，适合家庭居住。",
+          missingFields: [],
+          uncertainFields: [],
+          priceQuotes: ["急售25万"],
+        },
+      },
+    });
+    draftId = draft.id;
+
+    const pub = await publishListingDraft({
+      draftId: draft.id,
+      providerId: PROVIDER,
+      userId: "test-owner",
+      embedder: noEmbed,
+    });
+    propertyId = pub.propertyId;
+
+    const row = await db.property.findUniqueOrThrow({
+      where: { id: propertyId },
+      include: { media: true },
+    });
+    const videoMedia = row.media.find((m) => m.type === "VIDEO");
+    assert.ok(videoMedia?.transcript?.includes("电动晾衣架"));
+    assert.ok(!videoMedia?.transcript?.includes("25万"));
+    assert.ok(!videoMedia?.transcript?.includes("13900139000"));
+
+    // 前端媒体卡片不透传 transcript
+    const safeCards = toRentalMediaItems(row.media, row.coverPosterKey);
+    assert.equal("transcript" in safeCards[0], false);
+
+    // 复合找房（skipEmbed=true）按仅存在于视频口播中的关键词精准排到首位并透出原因
+    const found = await discoverProperties({
+      cityId: DEFAULT_CITY_ID,
+      scopeProviderId: PROVIDER,
+      intent: "SALE",
+      listingQuery: "电动晾衣架",
+      limit: 3,
+      skipEmbed: true,
+    });
+    assert.ok(found.items.length > 0);
+    assert.equal(found.items[0].id, propertyId);
+    assert.ok(found.items[0].matchReason?.includes("视频口播提及"));
+    assert.ok(found.items[0].matchReason?.includes("电动晾衣架"));
+  } finally {
+    if (draftId) await db.rentalListingDraft.deleteMany({ where: { id: draftId } });
+    if (propertyId) await db.property.deleteMany({ where: { id: propertyId } });
   }
 });
 

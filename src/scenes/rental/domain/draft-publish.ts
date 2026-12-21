@@ -14,6 +14,7 @@ import {
   upsertRentalBundleTx,
   type RentalEmbedder,
 } from "./import";
+import { sanitizeTranscriptForSearch } from "./media";
 
 const DEFAULT_FALLBACK_POSTER = "rental/posters/hj-2b-warm.svg";
 
@@ -93,11 +94,13 @@ export async function publishListingDraft(opts: {
         height?: number;
         caption?: string;
         aiSummary?: string;
+        transcript?: string;
         moderationStatus: "APPROVED";
         sort: number;
       }> = [];
 
       if (draft.videoKey) {
+        const cleanTranscript = sanitizeTranscriptForSearch(draft.transcript);
         media.push({
           type: "VIDEO",
           roomTag: "walkthrough",
@@ -108,6 +111,7 @@ export async function publishListingDraft(opts: {
           height: draft.videoHeight ?? undefined,
           caption: payload.mediaCaption ?? payload.title ?? "实拍看房视频",
           aiSummary: payload.mediaAiSummary ?? undefined,
+          transcript: cleanTranscript ?? undefined,
           moderationStatus: "APPROVED",
           sort: 0,
         });

@@ -197,7 +197,7 @@ test("场景注册表：按 id 取场景、未知场景报 400、任务处理器
   assert.deepEqual(sceneIds(), ["haircut", "rental"]);
   assert.equal(resolveSceneId(undefined), "haircut");
   assert.equal(withScene("haircut", (scene) => scene.name), "理发预约");
-  assert.equal(withScene("rental", (scene) => scene.name), "银滩找房与旅居");
+  assert.equal(withScene("rental", (scene) => scene.name), "二手房选房与找房");
   assert.throws(() => resolveSceneId("cleaning"), (err) => err instanceof HttpError && err.status === 400);
 
   const expectedJobs = [
