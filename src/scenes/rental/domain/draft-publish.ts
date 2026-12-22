@@ -60,9 +60,9 @@ export async function publishListingDraft(opts: {
 
       const cityCommunities = await tx.community.findMany({
         where: { cityId: draft.cityId },
-        select: { id: true, districtId: true },
+        select: { id: true, districtId: true, coverPosterKey: true },
       });
-      const communityMap = new Map(cityCommunities.map((c) => [c.id, c.districtId]));
+      const communityMap = new Map(cityCommunities.map((c) => [c.id, c]));
 
       const payload = opts.overrides
         ? mergeDraftPayload(draft.draftPayload, opts.overrides, new Set(communityMap.keys()))
@@ -73,13 +73,15 @@ export async function publishListingDraft(opts: {
         throw fail(400, "validation_failed", `请先补全必填项：${names}`);
       }
 
-      const districtId = payload.communityId ? communityMap.get(payload.communityId) : undefined;
+      const matchedCommunity = payload.communityId ? communityMap.get(payload.communityId) : undefined;
+      const districtId = matchedCommunity?.districtId;
       if (!payload.communityId || !districtId) {
         throw fail(400, "validation_failed", "所属小区无效，请重新选择本城小区");
       }
 
       const propertyId = `prop_drf_${draft.id}`;
-      const coverPosterKey = draft.posterKey || draft.extraImageKeys[0] || DEFAULT_FALLBACK_POSTER;
+      const coverPosterKey =
+        draft.posterKey || draft.extraImageKeys[0] || matchedCommunity?.coverPosterKey || DEFAULT_FALLBACK_POSTER;
       const areaSqm = payload.areaSqm!;
       const saleListWan = payload.saleEnabled ? payload.saleConfig?.listPriceWan : null;
       const rentDailyCents = payload.rentEnabled ? payload.rentConfig?.baseDailyCents : null;

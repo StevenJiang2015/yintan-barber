@@ -1,3 +1,4 @@
+import type OpenAI from "openai";
 import type { LlmChatClient } from "@/core/agent/runner";
 import type { ToolFacts } from "@/core/agent/tool";
 import { createFactLedger, FACT_CHECK_NOTICE_TEXT, recordFacts, verifyTurnFacts } from "@/core/agent/verify";
@@ -315,7 +316,9 @@ export async function summarizeSelectedComparison(opts: {
       max_tokens: 260,
       stream: true,
       stream_options: { include_usage: true },
-    });
+      // 关闭百炼 Qwen3/3.8 默认深度思考，将 3 套房对比总结耗时从 ~12s 压至 ~1-2s
+      enable_thinking: false,
+    } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & { enable_thinking?: boolean });
 
     for await (const chunk of stream) {
       if (chunk.usage) {

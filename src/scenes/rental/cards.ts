@@ -389,6 +389,40 @@ export const MISSING_FIELD_LABELS: Record<string, string> = {
   "rentConfig.baseDailyCents": "基准日租（元/晚）",
 };
 
+/** 确定性计算草稿发布前缺失的必填项（纯函数，客户端实时提示与服务端校验共用单一来源） */
+export function computeDraftMissingFields(payload: {
+  communityId?: string | null;
+  title?: string | null;
+  layout?: string | null;
+  areaSqm?: number | null;
+  saleEnabled?: boolean;
+  saleConfig?: { listPriceWan?: number | null } | null;
+  rentEnabled?: boolean;
+  rentConfig?: { baseDailyCents?: number | null } | null;
+}): string[] {
+  const missing: string[] = [];
+  if (!payload.communityId?.trim()) missing.push("communityId");
+  if (!payload.title?.trim() || payload.title.trim().length < 2) missing.push("title");
+  if (!payload.layout?.trim() || payload.layout.trim().length < 2) missing.push("layout");
+  if (typeof payload.areaSqm !== "number" || !Number.isFinite(payload.areaSqm) || payload.areaSqm <= 0) {
+    missing.push("areaSqm");
+  }
+  const saleOn = Boolean(payload.saleEnabled);
+  const rentOn = Boolean(payload.rentEnabled);
+  if (!saleOn && !rentOn) {
+    missing.push("saleOrRent");
+  }
+  if (saleOn) {
+    const p = payload.saleConfig?.listPriceWan;
+    if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) missing.push("saleConfig.listPriceWan");
+  }
+  if (rentOn) {
+    const c = payload.rentConfig?.baseDailyCents;
+    if (typeof c !== "number" || !Number.isFinite(c) || c <= 0) missing.push("rentConfig.baseDailyCents");
+  }
+  return missing;
+}
+
 export function formatRentalCardNote(card: RentalMessageCard): string {
   if (isCommonCard(card)) return formatCommonCardNote(card);
   switch (card.type) {

@@ -47,9 +47,9 @@ export function getLlmClient(): OpenAI {
  */
 export async function embedTexts(texts: readonly string[]): Promise<number[][]> {
   if (!texts.length) return [];
-  if (!isLlmEnabled()) return texts.map(() => []);
-
   const e = env();
+  if (!isLlmEnabled() || !e.LLM_EMBED_MODEL.trim()) return texts.map(() => []);
+
   const client = getLlmClient();
   const out: number[][] = [];
 

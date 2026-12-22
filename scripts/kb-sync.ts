@@ -84,6 +84,7 @@ async function syncKnowledgeDocs(opts: { force?: boolean } = {}) {
       tags: meta.tags ?? [],
       content: body,
       force: opts.force,
+      embedder: safeEmbedTexts,
     });
     if (res.skipped) skipped++;
     else if (res.backfilled) backfilled++;
@@ -94,6 +95,26 @@ async function syncKnowledgeDocs(opts: { force?: boolean } = {}) {
   console.log(
     `📚 知识库同步完成：更新 ${synced} 篇、空向量补算 ${backfilled} 篇、跳过未变 ${skipped} 篇、总切片 ${chunks} 条（force=${Boolean(opts.force)}, LLM=${isLlmEnabled() ? "dashscope" : "mock-lexical"}）`,
   );
+}
+
+let embedUnavailableWarned = false;
+
+async function safeEmbedTexts(texts: readonly string[]): Promise<number[][]> {
+  if (!texts.length || embedUnavailableWarned) return texts.map(() => []);
+  try {
+    return await embedTexts(texts);
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    const code = (err as { code?: string })?.code;
+    if (status === 404 || code === "model_not_found") {
+      embedUnavailableWarned = true;
+      console.warn(
+        `⚠️  当前网关未提供 Embedding 模型（LLM_EMBED_MODEL=${process.env.LLM_EMBED_MODEL ?? ""}），已自动跳过在线向量化并降级为纯 Bigram 词法检索。如需启用向量检索，请切换至支持 Embedding 的标准百炼地址。`,
+      );
+      return texts.map(() => []);
+    }
+    throw err;
+  }
 }
 
 async function syncPropertyEmbeddings(opts: { force?: boolean } = {}) {
@@ -113,7 +134,7 @@ async function syncPropertyEmbeddings(opts: { force?: boolean } = {}) {
 
   const emptyBefore = props.filter((p) => p.descriptionEmbedding.length === 0).length;
   const texts = props.map(buildPropertySearchText);
-  const vectors = await embedTexts(texts);
+  const vectors = await safeEmbedTexts(texts);
   let updated = 0;
   for (let i = 0; i < props.length; i++) {
     const vec = vectors[i];

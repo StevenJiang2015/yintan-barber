@@ -1,3 +1,4 @@
+import type OpenAI from "openai";
 import type { Prisma, RentalDraftExtractionMode } from "@/generated/prisma/client";
 import { postWecom } from "@/core/adapters/notifier";
 import { db } from "@/core/db";
@@ -57,32 +58,8 @@ export type RentalDraftPayload = {
   priceQuotes: string[];
 };
 
-export { MISSING_FIELD_LABELS } from "../cards";
-
-/** 确定性计算草稿发布前缺失的必填项（不依赖模型自报） */
-export function computeMissingFields(payload: Partial<RentalDraftPayload>): string[] {
-  const missing: string[] = [];
-  if (!payload.communityId?.trim()) missing.push("communityId");
-  if (!payload.title?.trim() || payload.title.trim().length < 2) missing.push("title");
-  if (!payload.layout?.trim() || payload.layout.trim().length < 2) missing.push("layout");
-  if (typeof payload.areaSqm !== "number" || !Number.isFinite(payload.areaSqm) || payload.areaSqm <= 0) {
-    missing.push("areaSqm");
-  }
-  const saleOn = Boolean(payload.saleEnabled);
-  const rentOn = Boolean(payload.rentEnabled);
-  if (!saleOn && !rentOn) {
-    missing.push("saleOrRent");
-  }
-  if (saleOn) {
-    const p = payload.saleConfig?.listPriceWan;
-    if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) missing.push("saleConfig.listPriceWan");
-  }
-  if (rentOn) {
-    const c = payload.rentConfig?.baseDailyCents;
-    if (typeof c !== "number" || !Number.isFinite(c) || c <= 0) missing.push("rentConfig.baseDailyCents");
-  }
-  return missing;
-}
+import { computeDraftMissingFields } from "../cards";
+export { MISSING_FIELD_LABELS, computeDraftMissingFields as computeMissingFields } from "../cards";
 
 function asStr(v: unknown, maxLen: number): string | null {
   if (typeof v !== "string") return null;
@@ -189,7 +166,7 @@ export function sanitizeDraftPayload(
     priceQuotes: asStrArray(o.priceQuotes, 8, 120),
   };
 
-  payload.missingFields = computeMissingFields(payload);
+  payload.missingFields = computeDraftMissingFields(payload);
   return payload;
 }
 
@@ -497,16 +474,22 @@ export async function extractListingDraft(
       } else {
         const model = resolveModel("main");
         const client = getLlmClient();
-        const res = await client.chat.completions.create({
-          model,
-          temperature: 0.1,
-          max_tokens: 900,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userContent },
-          ],
-        });
+        const res = await client.chat.completions.create(
+          {
+            model,
+            temperature: 0.1,
+            max_tokens: 900,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userContent },
+            ],
+            // 关闭百炼 Qwen3/3.8 系列默认深度思考，避免结构化 JSON 抽取耗时 >15s 超时及浪费推理 Token
+            stream: false,
+            enable_thinking: false,
+          } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & { enable_thinking?: boolean },
+          { timeout: 60_000 },
+        );
         const content = res.choices[0]?.message?.content ?? "{}";
         rawJson = JSON.parse(content);
         costMicroCny += estimateCostMicroCny(model, {
@@ -525,13 +508,15 @@ export async function extractListingDraft(
     }
 
     const extractMs = Date.now() - startedAt;
+    const isRealNewTranscript = Boolean(transcript && !transcript.startsWith("（本地演示"));
+    const finalTranscript = isRealNewTranscript ? transcript : (draft.transcript || transcript || null);
     // 防并发废弃覆盖：仅当草稿仍处于 EXTRACTING 时落库为 READY
     const saved = await db.rentalListingDraft.updateMany({
       where: { id: draftId, status: "EXTRACTING" },
       data: {
         status: "READY",
         extractionMode,
-        transcript: transcript || null,
+        transcript: finalTranscript,
         draftPayload: payload as unknown as Prisma.InputJsonValue,
         costMicroCny,
         extractMs,

@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "@/components/api";
-import { MISSING_FIELD_LABELS } from "../cards";
+import { computeDraftMissingFields, MISSING_FIELD_LABELS } from "../cards";
 import type { RentalDraftPayload } from "../domain/draft-extract";
 import type { MerchantPropertyItem } from "../domain/merchant-properties";
 
@@ -620,7 +620,8 @@ export default function MerchantPropertiesTab({
     }
   }
 
-  const missingSet = new Set(editPayload?.missingFields ?? []);
+  const liveMissingFields = editPayload ? computeDraftMissingFields(editPayload) : [];
+  const missingSet = new Set(liveMissingFields);
 
   return (
     <section className="m-4 space-y-4">
@@ -783,24 +784,24 @@ export default function MerchantPropertiesTab({
           {/* 顶部红框：缺失必填项提醒与快速补齐 */}
           <div
             className={`space-y-2.5 rounded-xl border p-3 ${
-              editPayload.missingFields.length > 0
+              liveMissingFields.length > 0
                 ? "border-red-300 bg-red-50/70"
                 : "border-teal-200 bg-teal-50/40"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-bold">
-              <span className={editPayload.missingFields.length > 0 ? "text-red-700" : "text-teal-800"}>
-                {editPayload.missingFields.length > 0
-                  ? `待补必填项（${editPayload.missingFields.length}）`
+              <span className={liveMissingFields.length > 0 ? "text-red-700" : "text-teal-800"}>
+                {liveMissingFields.length > 0
+                  ? `待补必填项（${liveMissingFields.length}）`
                   : "必填项已齐全"}
               </span>
               {editPayload.communityMention && !editPayload.communityId && (
                 <span className="text-[11px] font-normal text-red-600">AI 听到：{editPayload.communityMention}</span>
               )}
             </div>
-            {editPayload.missingFields.length > 0 && (
+            {liveMissingFields.length > 0 && (
               <div className="flex flex-wrap gap-1">
-                {editPayload.missingFields.map((f) => (
+                {liveMissingFields.map((f) => (
                   <span key={f} className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-700">
                     缺：{MISSING_FIELD_LABELS[f] ?? f}
                   </span>

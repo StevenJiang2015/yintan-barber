@@ -191,19 +191,12 @@ async function main() {
         sourceType: "cli",
         videoKey,
         posterKey,
+        transcript: !hasVideoOss && localTranscript ? localTranscript : null,
         merchantNote: merchantNote || localTranscript?.slice(0, 1000) || `视频文件名：${baseName}`,
       },
     });
 
     const outcome = await extractListingDraft(draft.id);
-
-    // 本地无 OSS 时若提供了同名 .transcript.txt，写入真实口播文本供脱敏检索与推荐理由透出
-    if (!hasVideoOss && localTranscript && outcome.status === "READY") {
-      await db.rentalListingDraft.update({
-        where: { id: draft.id },
-        data: { transcript: localTranscript },
-      });
-    }
 
     const latest = await db.rentalListingDraft.findUnique({ where: { id: draft.id } });
     const payload = sanitizeDraftPayload(latest?.draftPayload);
@@ -230,7 +223,7 @@ async function main() {
 
     return {
       file: filename,
-      status: outcome.status,
+      status: outcome.status === "FAILED" && latest?.errorMessage ? `FAILED(${latest.errorMessage.slice(0, 24)})` : outcome.status,
       published,
       poster: posterKey ? "有" : "默认图",
       transcript: hasRealTranscript ? `${latest!.transcript!.length}字` : "待云端ASR",
