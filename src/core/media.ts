@@ -33,6 +33,10 @@ export function imageUrl(key: string, width = 400, label?: string): string {
   }
   const base = imageBaseUrl();
   if (base) return `${base}/${key.replace(/^\//, "")}?x-oss-process=image/resize,w_${width}/format,webp`;
+  if (process.env.DEMO_MODE === "true" && key.replace(/^\/+/, "").startsWith("providers/")) {
+    const local = localDemoVideoUrl(key);
+    if (local) return local;
+  }
   const q = new URLSearchParams({ k: key, w: String(width) });
   if (label) q.set("t", label);
   return `/api/placeholder?${q.toString()}`;

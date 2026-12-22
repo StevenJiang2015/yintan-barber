@@ -615,17 +615,27 @@ stateDiagram-v2
 
 ### 8.2 离线批量导入 CLI：`scripts/rental-video-import.ts`
 
-用于冷启动阶段帮 1–3 家熟人中介一次性初始化首批 20 套房：
+用于冷启动阶段帮 1–3 家熟人中介一次性初始化首批 20 套房（自动兼容「本地无 OSS 演示」与「生产 OSS + 云端 ASR」双模式）：
 ```bash
-npx tsx scripts/rental-video-import.ts \
-  --provider prov_yintan_01 \
+# 仅预览将要导入的素材（视频 / 同名封面 / 同名文案 / 同名口播稿）
+npm run rental:video-import -- --provider provider-yintan-haian --dir ./tmp/broker_videos --dry-run
+
+# 执行导入生成待核对草稿（追加 --publish 时，字段齐全的草稿会自动一键上架并刷新向量）
+npm run rental:video-import -- \
+  --provider provider-yintan-haian \
   --city yintan \
   --dir ./tmp/broker_videos \
-  --concurrency 2
+  --concurrency 2 \
+  --publish
 ```
-- 扫描目录下 `.mp4 / .mov` 视频文件，若存在同名 `.txt`（如 `房源1.mp4` + `房源1.txt`）自动作为 `merchantNote` 一并传入；
-- 直传 OSS → 创建 `RentalListingDraft(sourceType: "cli")` → 直接同步/并发跑完 `extractListingDraft`；
-- 最终输出汇总表格（草稿 ID、识别小区、提取价格、缺失项、核对链接），你或中介打开链接逐条点确认即可批量上架。
+- **同名素材自动配对**：扫描目录下 `.mp4 / .mov / .webm`（≤150MB）：
+  - 同名 `.jpg / .jpeg / .png / .webp` → 自动作为视频封面 `posterKey`；
+  - 同名 `.txt` → 自动作为 `merchantNote` 参与 LLM 结构化抽取；
+  - 同名 `.transcript.txt`（可选，本地无 OSS 时用）→ 写入真实 `transcript`，直接打通口播脱敏检索与 `视频口播提及「…」` 理由透出。
+- **双模式无缝切换**：
+  - 未配置 `OSS_BUCKET` 且 `DEMO_MODE=true` 时，自动将视频与封面复制到 `public/providers/{providerId}/{videos|posters}/...`，本地直接支持 Range 点播与真实封面预览（加 `--no-copy` 可关闭复制）；
+  - 配置好 `OSS_*` 后，无需改代码，同一命令自动切换为直传 OSS 并调用百炼 `paraformer-v2` ASR（无声自动走 `qwen-vl-plus` VLM）。
+- 最终输出汇总表格（状态、是否上架、封面/口播状态、缺失字段、核对或私域链接）。
 
 ---
 
