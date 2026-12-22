@@ -17,7 +17,7 @@ const createDraftSchema = z.object({
   cityId: z.string().trim().min(1).max(32).optional(),
   videoKey: z.string().trim().min(1).max(260).nullable().optional(),
   posterKey: z.string().trim().min(1).max(260).nullable().optional(),
-  videoDurationSec: z.number().int().min(1).max(300, "视频时长不能超过 5 分钟").nullable().optional(),
+  videoDurationSec: z.number().int().min(1).max(180, "视频时长不能超过 3 分钟").nullable().optional(),
   videoWidth: z.number().int().min(1).max(8000).nullable().optional(),
   videoHeight: z.number().int().min(1).max(8000).nullable().optional(),
   extraImageKeys: z.array(z.string().trim().min(1).max(260)).max(9, "最多附带 9 张照片").optional(),

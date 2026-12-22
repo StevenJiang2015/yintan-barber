@@ -4,7 +4,7 @@
 > 演进基线：
 > - **初始基线**：提交 `52df705`（2026-12-20，37 用例）
 > - **一期护栏（A–E）**：提交 `f1ec436`（2026-12-20，7 套件 50 用例，实施说明见 [ENGINEERING_PLAN_AND_QUOTA.md](./ENGINEERING_PLAN_AND_QUOTA.md)）
-> - **当前版本**：提交 `e524dd6`（2026-12-22，完成分层 AI 配额与公开接口限流、顶部套餐用量条、顾问管理与上限强校验、150MB/5 分钟 AI 视频录房与脱敏口播检索，详见 [PRE_LAUNCH_ASSESSMENT.md](../PRE_LAUNCH_ASSESSMENT.md)）
+> - **当前版本**：提交 `e524dd6`（2026-12-22，完成分层 AI 配额与公开接口限流、顶部套餐用量条、顾问管理与上限强校验、100MB/3 分钟 AI 视频录房与脱敏口播检索，详见 [PRE_LAUNCH_ASSESSMENT.md](../PRE_LAUNCH_ASSESSMENT.md)）
 >
 > 验证：`npm run typecheck`、`npm run lint`（0 错误）、`npm run build`（35 静态页 + 全量 API 路由构建通过）、10 个测试套件共 **69 条用例**全部通过。
 
@@ -48,7 +48,7 @@ xychart-beta
 | P1 | 匿名会话换号绕过 AI 日配额与旁路调用 | `/api/session` 无限流；仅单用户日配额 | 匿名建号 20/IP/h + 分层 AI 日配额（用户 30 / IP 120 / 全局 2000 + 商户/聚合对比上限）+ 降级/快捷路径全面 `skipEmbed` + 摘要仅限真实 LLM 轮次 | ✅ |
 | P1 | 公开房源与会话接口无限流 | 无 | `listings` / `bootstrap` / `session` / `styles` 均已补齐每 IP 60/min（`bootstrap`/`session` 另加每用户 30/min） | ✅ |
 | P1 | 微信回调仅明文模式 | 注释提示上线前补 AES | AES 安全模式，配置密钥后拒收明文 | ✅ 代码 / ⏳ 联调 |
-| P2 | 视频口播录房与检索闭环缺失 | 仅下游支持手工 `aiSummary` | 全链路落地：150MB/5 分钟直传 → ASR/VLM 兜底 → 10 秒红黄框核对上架 → 脱敏 `transcript` 检索与 `视频口播提及「…」` 透出 + 离线批量 CLI | ✅ 代码 / ⏳ 真云联调 |
+| P2 | 视频口播录房与检索闭环缺失 | 仅下游支持手工 `aiSummary` | 全链路落地：100MB/3 分钟直传 → ASR/VLM 兜底 → 10 秒红黄框核对上架 → 脱敏 `transcript` 检索与 `视频口播提及「…」` 透出 + 离线批量 CLI | ✅ 代码 / ⏳ 真云联调 |
 | P2 | 无 CI | 无 `.github/` | `ci.yml`：迁移 + seed + typecheck + lint + 全部测试 | ✅ 待首次运行 |
 | P2 | 无备份 / 告警 / 演练 | 无 | 对账告警、到期提醒、草稿就绪通知已加；备份与监控大盘未做 | ⚠️ 部分 |
 | P2 | `QuotaCounter.count` 为 Int | 字节计量会溢出 | 改用 MB 为单位（月 2 亿 MB 上限） | ✅ |

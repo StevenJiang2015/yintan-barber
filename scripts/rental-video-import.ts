@@ -24,7 +24,7 @@ const IMAGE_EXT_TO_MIME: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-const MAX_BYTES = 150 * 1024 * 1024;
+const MAX_BYTES = 100 * 1024 * 1024;
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
@@ -152,7 +152,7 @@ async function main() {
     const full = path.join(absDir, filename);
     const stat = statSync(full);
     if (stat.size > MAX_BYTES) {
-      return { file: filename, status: "SKIPPED", published: "-", poster: "-", transcript: "-", missing: "-", title: "超过 150MB 上限", link: "-" };
+      return { file: filename, status: "SKIPPED", published: "-", poster: "-", transcript: "-", missing: "-", title: "超过 100MB 上限", link: "-" };
     }
 
     const ext = path.extname(filename).toLowerCase();

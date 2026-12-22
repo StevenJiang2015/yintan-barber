@@ -24,9 +24,9 @@ import { computeDraftMissingFields, MISSING_FIELD_LABELS } from "../cards";
 import type { RentalDraftPayload } from "../domain/draft-extract";
 import type { MerchantPropertyItem } from "../domain/merchant-properties";
 
-const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
-const MAX_VIDEO_SEC = 300;
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_VIDEO_SEC = 180;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 type DraftListItem = {
   id: string;
@@ -334,13 +334,13 @@ export default function MerchantPropertiesTab({
     if (!file) return;
     setError("");
     if (file.size > MAX_VIDEO_BYTES) {
-      setError("单个视频不能超过 150MB，请压缩或裁剪后重试");
+      setError("单个视频不能超过 100MB，请压缩或裁剪后重试");
       e.target.value = "";
       return;
     }
     const probe = await probeVideoAndPoster(file);
     if (probe.durationSec && probe.durationSec > MAX_VIDEO_SEC) {
-      setError("单个视频时长不能超过 5 分钟");
+      setError("单个视频时长不能超过 3 分钟");
       e.target.value = "";
       return;
     }
@@ -356,7 +356,7 @@ export default function MerchantPropertiesTab({
     const merged = [...extraImages, ...picked].slice(0, 9);
     const tooBig = merged.find((f) => f.size > MAX_IMAGE_BYTES);
     if (tooBig) {
-      setError(`图片「${tooBig.name}」超过 15MB 上限`);
+      setError(`图片「${tooBig.name}」超过 10MB 上限`);
       e.target.value = "";
       return;
     }
@@ -648,7 +648,7 @@ export default function MerchantPropertiesTab({
           <span className="text-[11px] text-gray-400">10 秒核对即上架</span>
         </div>
         <p className="text-[11px] leading-relaxed text-gray-500">
-          选 1 条实拍口播视频（≤150MB、≤5 分钟），或直接粘贴朋友圈文字；AI 自动识别小区、户型、价格并生成检索摘要，你确认后才对外上架。
+          选 1 条实拍口播视频（≤100MB、≤3 分钟，建议 1–2 分钟），或直接粘贴朋友圈文字；AI 自动识别小区、户型、价格并生成检索摘要，你确认后才对外上架。
         </p>
 
         {/* 视频 + 附带图选择器 */}
@@ -677,7 +677,7 @@ export default function MerchantPropertiesTab({
             <span className="text-xs font-semibold text-gray-800">
               {extraImages.length ? `已选 ${extraImages.length} 张照片` : "附带实拍图（可选）"}
             </span>
-            <span className="text-[10px] text-gray-500">最多 9 张 · 每张 ≤15MB</span>
+            <span className="text-[10px] text-gray-500">最多 9 张 · 每张 ≤10MB</span>
             <input
               ref={imageInputRef}
               type="file"

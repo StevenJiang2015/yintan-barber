@@ -271,8 +271,8 @@ stateDiagram-v2
 ```
   - 校验规则：
     - `kind`: `"video" | "image"`
-    - `video`：`mimeType` 限 `video/mp4 | video/quicktime | video/webm`，`sizeBytes` ≤ **150 MB**（`157286400`）
-    - `image`：`mimeType` 限 `image/jpeg | image/png | image/webp | image/heic`，`sizeBytes` ≤ **15 MB**（`15728640`）
+    - `video`：`mimeType` 限 `video/mp4 | video/quicktime | video/webm`，`sizeBytes` ≤ **100 MB**（`104857600`）
+    - `image`：`mimeType` 限 `image/jpeg | image/png | image/webp | image/heic`，`sizeBytes` ≤ **10 MB**（`10485760`）
 - **响应体（200）**：
 ```json
 {
@@ -295,7 +295,7 @@ stateDiagram-v2
   "posterKey": "providers/prov_yintan_01/drafts/202612/cma9x2k1_a1b2c3d4.mp4?x-oss-process=video/snapshot,t_1000,f_jpg,w_750,m_fast"
 }
 ```
-  - **为什么选用 PostObject Policy 而不是裸 PUT**：PostObject Policy 可在服务端把 `content-length-range`（如 `[1, 157286400]`）、精确 `key`、以及 `Content-Type` 全部写死进签名策略，客户端无法篡改路径覆盖别人文件，也无法超传 1GB 大文件；超过 50MB 弱网场景可在 Phase 2 扩展 STS 临时凭证走 `multipartUpload`。
+  - **为什么选用 PostObject Policy 而不是裸 PUT**：PostObject Policy 可在服务端把 `content-length-range`（如 `[1, 104857600]`）、精确 `key`、以及 `Content-Type` 全部写死进签名策略，客户端无法篡改路径覆盖别人文件，也无法超传 1GB 大文件；超过 50MB 弱网场景可在 Phase 2 扩展 STS 临时凭证走 `multipartUpload`。
   - **本地 `mock` 模式**：未配置 `OSS_BUCKET` 时返回 `{ mode: "mock", objectKey: "mock/providers/...", upload: null }`，前端直接跳过网络上传进入建草稿流程。
 
 ---
@@ -323,7 +323,7 @@ stateDiagram-v2
   - 强校验：
     - `videoKey` 与 `merchantNote` 至少提供其一；
     - 所有 `videoKey` / `extraImageKeys` 必须以 `providers/${providerId}/drafts/`（或 `mock/providers/${providerId}/`）开头，严防越权注入；
-    - `videoDurationSec` 若提供则 ≤ 300 秒（5 分钟）；`extraImageKeys` 最多 9 张。
+    - `videoDurationSec` 若提供则 ≤ 180 秒（3 分钟）；`extraImageKeys` 最多 9 张。
 - **响应体（201）**：
 ```json
 {
@@ -571,7 +571,7 @@ stateDiagram-v2
 
 > **安全边界说明**：
 > - 该 RAM 账号**无权删除 Bucket、无权修改 ACL/CORS、无权遍历整个存储桶（无 `ListBucket`）、无权触碰其他目录**；
-> - 即使服务端签发的 `PostObject` 表单被抓包，Policy 里已将单次请求锁死在唯一 `key`、15 分钟过期及 `content-length-range`（视频 ≤ 150MB / 图片 ≤ 15MB），攻击者无法用它覆盖他人文件或刷爆存储。
+> - 即使服务端签发的 `PostObject` 表单被抓包，Policy 里已将单次请求锁死在唯一 `key`、15 分钟过期及 `content-length-range`（视频 ≤ 100MB / 图片 ≤ 10MB），攻击者无法用它覆盖他人文件或刷爆存储。
 
 ### 7.4 OSS 生命周期与防盗刷建议
 1. **孤儿文件自动清理**：未提交发布且已废弃的草稿，可在定时清理脚本中调用 `DeleteObject` 删除 `DISCARDED` 超过 7 天的草稿视频；或在 OSS 配置仅针对未引用前缀的清理策略（注意：**已发布草稿仍引用 `drafts/` 下的 key，切勿在 OSS 控制台盲目配 `drafts/` 7 天全删生命周期规则！** 应由应用层定时任务对照 `PropertyMedia` 表确认无引用后再删）。
@@ -585,7 +585,7 @@ stateDiagram-v2
 
 在现有 `orders`（订单审批）和 `blocks`（线下锁档）两个 Tab 基础上，新增 2 个轻量 Tab：
 1. **`ingest`（AI 录房）**：
-   - 顶部统一录入卡片：选 1 条相册视频（前端立即校验 ≤ 150MB、≤ 5 分钟，并读取本地宽高与时长）+ 可选附带最多 9 张照片 + 1 个多行输入框（可粘贴朋友圈文案，或给视频补一句价格/面积）；
+   - 顶部统一录入卡片：选 1 条相册视频（前端立即校验 ≤ 100MB、≤ 3 分钟，并读取本地宽高与时长）+ 可选附带最多 9 张照片 + 1 个多行输入框（可粘贴朋友圈文案，或给视频补一句价格/面积）；
    - 上传时显示真实百分比进度条；进入 `QUEUED/EXTRACTING` 后提示“可放心切回微信，解析完会自动通知”，留页时每 3 秒轻量轮询草稿状态；
    - 下方展示「待确认草稿列表」；点开任意 `READY` 草稿弹出**极简核对卡**：
      - **顶部红框**：所有 `missingFields`（如未识别小区、缺面积）置顶，一键点选/输入；
@@ -617,7 +617,7 @@ npx tsx scripts/rental-video-import.ts \
 1. **权限与安全隔离**：
    - A 商户尝试签发 B 商户的上传凭证、读取/修改/发布/删除 B 商户的草稿 → 必须返回 `403` 并写入 `AuditLog`；
    - 提交非本商户前缀的 `videoKey` 创建草稿 → 必须返回 `400`；
-   - 超大文件（> 150MB）或非法 MIME 类型请求签名 → 必须返回 `400`。
+   - 超大文件（> 100MB）或非法 MIME 类型请求签名 → 必须返回 `400`。
 2. **状态机与幂等性**：
    - 重复调用 `POST /drafts/[id]/publish` → 第一次创建 `Property` + `PropertyMedia` + `RentalUnit`，第二次幂等返回同一 `propertyId` 不重复建房；
    - 缺失必填字段（如 `communityId` 为空或未开租/售）直接调用 `publish` → 必须返回 `400` 且列出 `missingFields`；

@@ -7,9 +7,11 @@
 
 | 项 | 设置 |
 |---|---|
-| 目录规范 | 视频 `providers/{providerId}/videos/…`；封面/图片 `providers/{providerId}/posters/…`（导入时非 DEMO_MODE 强制校验视频前缀） |
-| 读写权限 | **推荐两个 Bucket**：视频 Bucket **私有**；图片 Bucket 公共读（继续用 `x-oss-process` 缩放 WebP）。单 Bucket 时用 Bucket Policy 只对 `providers/*/posters/*` 授予匿名读 |
-| 防盗链 | 视频 Bucket 无需配置（私有）；图片 Bucket 配 Referer 白名单并**允许空 Referer** |
+| 目录规范 | 视频 `providers/{providerId}/videos/…`；房源/视频封面与多图 `providers/{providerId}/posters/…`；小区共享封面 `shared/communities/{communityId}.jpg`（导入与直传非 DEMO_MODE 强制校验视频前缀） |
+| 读写权限 | **推荐两个 Bucket**：视频 Bucket **私有**（`OSS_BUCKET` + `MEDIA_BASE_URL`）；图片 Bucket 公共读（`OSS_IMAGE_BUCKET` + `IMAGE_BASE_URL`，继续用 `x-oss-process` 缩放 WebP）。单 Bucket 时用 Bucket Policy 只对 `providers/*/posters/*` 与 `shared/*` 授予匿名读 |
+| 图片缩放与 CDN 参数 | **数据库一律存相对 OSS key（不存完整域名）**，换域名/切 CDN 只改 `IMAGE_BASE_URL`；确保图片 Bucket 默认开启 `x-oss-process`（用于 `image/resize,w_<360|750|1440>/format,webp`）；若图片挂了 CDN，**缓存 key 必须保留 `x-oss-process` 查询参数**（不要过滤参数，否则缩略图与原图会串缓存） |
+| 防盗链 | 视频 Bucket 无需配置（私有）；图片 Bucket 配 Referer 白名单并**允许空 Referer**（微信内置浏览器常不带 Referer） |
+| 存量外链搬迁 | 配好 `OSS_*` 后可执行 `npm run images:migrate-oss -- --dry-run` 预览，再跑 `npm run images:migrate-oss` 将演示期的 Unsplash 外链图片一键搬迁到 OSS 相对 key |
 | 生命周期 | `providers/*/drafts/` 30 天自动删除（未发布草稿孤儿文件） |
 
 ## 2. CDN（视频加速域名，如 `media.example.com`）
@@ -65,3 +67,45 @@ UPDATE "PropertyMedia"
 SET "storageKey" = 'providers/' || "providerId" || '/videos/' || regexp_replace("storageKey", '^.*/', '')
 WHERE type = 'VIDEO' AND "storageKey" LIKE 'rental/demo/%';
 ```
+
+## 7. 存量外链图片一键搬迁到阿里云 OSS（`scripts/migrate-images-to-oss.ts`）
+
+用于将演示期的外部图片 URL（如 Unsplash）批量搬迁为**相对 OSS key**（数据库不存完整域名，后续换域名/切 CDN 仅需改 `.env` 的 `IMAGE_BASE_URL`）。
+
+### 7.1 前置配置（`.env`）
+```env
+OSS_REGION="oss-cn-qingdao"
+OSS_BUCKET="<私有视频桶名>"
+OSS_IMAGE_BUCKET="<公读图片桶名，若单桶则留空>"
+OSS_ACCESS_KEY_ID="<RAM 子账号 AK>"
+OSS_ACCESS_KEY_SECRET="<RAM 子账号 SK>"
+IMAGE_BASE_URL="https://<图片桶或图片CDN域名>"
+```
+- RAM 子账号需对 `shared/*` 与 `providers/*/posters/*` 拥有 `oss:PutObject` 权限；
+- 若图片挂了 CDN，请确保 CDN 缓存 key **保留 `x-oss-process` 查询参数**（不要过滤参数），并开启**允许空 Referer**。
+
+### 7.2 操作步骤
+```bash
+# 1. 先预览扫描结果与目标 OSS key（不上传、不改库）
+npm run images:migrate-oss -- --dry-run
+
+# 2. 确认无误后正式执行搬迁（下载 → 上传 OSS → 回写 DB 相对 key）
+npm run images:migrate-oss
+
+# 3. 再次预览应显示「共发现 0 条外链图片记录」（脚本天然幂等）
+npm run images:migrate-oss -- --dry-run
+```
+
+### 7.3 搬迁范围与映射规则
+| 数据库字段 | 目标相对 OSS key |
+|---|---|
+| `Community.coverPosterKey` | `shared/communities/{communityId}.{ext}` |
+| `Property.coverPosterKey` | `providers/{providerId}/posters/prop-{propertyId}.{ext}` |
+| `PropertyMedia.storageKey`（仅 `type=IMAGE`） | `providers/{providerId}/posters/media-img-{mediaId}.{ext}` |
+| `PropertyMedia.posterKey` | `providers/{providerId}/posters/media-poster-{mediaId}.{ext}` |
+
+### 7.4 说明与回退
+- **安全默认**：未检测到 OSS 图片桶凭据时，即使不传 `--dry-run` 也会自动按预览模式运行，不会误改数据库；
+- **去重下载**：同一外链 URL 在内存缓存中只下载一次；单条失败会记录错误并继续处理其余记录，重跑即可补迁失败项；
+- **上线验收**：重启应用（确保读取新的 `IMAGE_BASE_URL`），打开 `/rental` 与 `/rental/listings`，检查浏览器 Network 中图片请求是否全部指向 `IMAGE_BASE_URL` 且带 `?x-oss-process=image/resize,w_<360|750|1440>/format,webp` 返回 `200`。
+- **同步种子文件（可选）**：搬迁完成后，可顺手将 `prisma/seed-rental.ts` 中的 `unsplash(...)` 替换为对应的相对 OSS key，避免后续重跑 seed 时把演示图片改回外链。

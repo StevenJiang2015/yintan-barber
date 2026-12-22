@@ -23,9 +23,9 @@ const IMAGE_MIMES: Record<string, string> = {
   "image/heic": "heic",
 };
 
-/** 单视频直传上限 150MB；单图片/封面直传上限 15MB */
-export const MAX_VIDEO_UPLOAD_BYTES = 150 * 1024 * 1024;
-export const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024;
+/** 单视频直传上限 100MB；单图片/封面直传上限 10MB */
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 const signSchema = z.object({
   providerId: z.string().min(1),
@@ -72,7 +72,7 @@ export const POST = handle(async (req: NextRequest) => {
     throw fail(
       400,
       "file_too_large",
-      body.kind === "video" ? "单个视频不能超过 150MB" : "单张图片不能超过 15MB",
+      body.kind === "video" ? "单个视频不能超过 100MB" : "单张图片不能超过 10MB",
     );
   }
 
