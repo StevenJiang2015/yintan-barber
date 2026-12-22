@@ -634,7 +634,7 @@ export async function queryRentalListings(params: {
   const districtOptions: RentalDistrictOption[] = districts;
 
   return {
-    city: cityRow ?? { id: params.cityId, name: "乳山银滩" },
+    city: cityRow ?? { id: params.cityId, name: params.cityId },
     scopeProvider: providerRow ?? null,
     districts: districtOptions,
     items,

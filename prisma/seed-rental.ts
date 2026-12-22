@@ -1,11 +1,11 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
+import type { Prisma } from "../src/generated/prisma/client";
+import { db } from "../src/core/db";
+import { syncGeoFile } from "../src/scenes/rental/domain/geo-sync";
 
 // 幂等房产场景演示种子（可重复执行）：
-// 1 个城市（乳山银滩）、3 个片区、4 个标准小区、2 家演示商户（各 1 名带看顾问）、
-// 6 套差异化房源（1 纯售 / 2 纯租[含多套间] / 3 租售双挂，4 套带实拍视频元数据 + 2 套无视频）。
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+// 1. 地理主数据复用 data/geo/yintan.json（单一事实源，与生产 npm run geo:sync 完全一致）；
+// 2. 演示商户与房源：2 家演示商户（各 1 名带看顾问）、6 套差异化房源。
 
 const unsplash = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=750&q=80`;
 
@@ -18,138 +18,8 @@ const STANDARD_RENT_DISCOUNTS = [
 ];
 
 async function main() {
-  // 1. 共享地理主表：City / District / Community
-  await db.city.upsert({
-    where: { id: "yintan" },
-    create: { id: "yintan", name: "乳山银滩", active: true },
-    update: { name: "乳山银滩", active: true },
-  });
-
-  const districts = [
-    {
-      id: "dist-yintan-west",
-      cityId: "yintan",
-      name: "银滩西区",
-      summary: "常住人口最密、早市与银滩医院集中、核心小区通市政集中供暖，适合带老人过冬与长住",
-      tags: ["集中供暖", "早市便利", "医院近", "冬季常住"],
-      sort: 1,
-    },
-    {
-      id: "dist-yintan-mid",
-      cityId: "yintan",
-      name: "银滩中区",
-      summary: "福如东海与大拇指商圈核心，一线海景开阔，度假配套最全",
-      tags: ["一线海景", "商圈核心", "沙滩优质"],
-      sort: 2,
-    },
-    {
-      id: "dist-yintan-east",
-      cityId: "yintan",
-      name: "银滩东区",
-      summary: "滨海大道新盘与精装托管公寓集中，安静整洁、适合暑期度假与远程办公",
-      tags: ["精装公寓", "安静整洁", "近海"],
-      sort: 3,
-    },
-  ];
-  for (const d of districts) {
-    await db.district.upsert({ where: { id: d.id }, create: d, update: d });
-  }
-
-  const communities = [
-    {
-      id: "comm-haijing-huayuan",
-      cityId: "yintan",
-      districtId: "dist-yintan-west",
-      name: "海景花园",
-      aliases: ["银滩海景花园", "西区海景花园"],
-      lat: 36.7912,
-      lng: 121.6285,
-      hasCentralHeating: true,
-      beachDistanceM: 450,
-      buildYear: 2016,
-      elevatorNote: "小高层全电梯入户，无障碍坡道完善",
-      coverPosterKey: unsplash("1502672260266-1c1ef2d93688"),
-      tags: ["市政集中供暖", "电梯小高层", "步行5分钟早市", "近医院", "适合老人过冬"],
-    },
-    {
-      id: "comm-yangguang-haian",
-      cityId: "yintan",
-      districtId: "dist-yintan-mid",
-      name: "阳光海岸",
-      aliases: ["中区阳光海岸", "阳光海景"],
-      lat: 36.7945,
-      lng: 121.6532,
-      hasCentralHeating: true,
-      beachDistanceM: 180,
-      buildYear: 2018,
-      elevatorNote: "高层双电梯，地下车库直达",
-      coverPosterKey: unsplash("1512917774080-9991f1c4c750"),
-      tags: ["一线正海景", "市政集中供暖", "近大拇指商圈", "双电梯"],
-    },
-    {
-      id: "comm-weilan-wan",
-      cityId: "yintan",
-      districtId: "dist-yintan-west",
-      name: "蔚蓝湾",
-      aliases: ["西区蔚蓝湾"],
-      lat: 36.7898,
-      lng: 121.6194,
-      hasCentralHeating: false,
-      beachDistanceM: 650,
-      buildYear: 2014,
-      elevatorNote: "多层步梯为主，1-3 楼轻松上下",
-      coverPosterKey: unsplash("1560448204-e02f11c3d0e2"),
-      tags: ["高性价比", "安静社区", "买菜方便", "春秋旅居"],
-    },
-    {
-      id: "comm-yuehai-gongguan",
-      cityId: "yintan",
-      districtId: "dist-yintan-east",
-      name: "悦海公馆",
-      aliases: ["东区悦海公馆", "悦海公寓"],
-      lat: 36.8015,
-      lng: 121.6821,
-      hasCentralHeating: false,
-      beachDistanceM: 220,
-      buildYear: 2020,
-      elevatorNote: "全新精装公寓，24小时门禁与双电梯",
-      coverPosterKey: unsplash("1522708323590-d24dbb6b0267"),
-      tags: ["精装托管公寓", "全新家电", "配烘干机", "高速Wi-Fi", "多套可选"],
-    },
-    {
-      id: "comm-shanshui-jiayuan",
-      cityId: "yintan",
-      districtId: "dist-yintan-east",
-      name: "山水嘉苑",
-      aliases: ["东区山水嘉苑"],
-      lat: 36.7898,
-      lng: 121.6194,
-      hasCentralHeating: false,
-      beachDistanceM: 650,
-      buildYear: 2011,
-      elevatorNote: "多层步梯为主，1-3 楼轻松上下",
-      coverPosterKey: unsplash("1560448204-e02f11c3d0e2"),
-      tags: ["二线海景", "安静社区", "买菜方便", "靠近大学"],
-    },
-    {
-      id: "comm-shenlan-xiaochen",
-      cityId: "yintan",
-      districtId: "dist-yintan-east",
-      name: "深蓝小城",
-      aliases: ["东区深蓝小城"],
-      lat: 36.7898,
-      lng: 121.6194,
-      hasCentralHeating: false,
-      beachDistanceM: 650,
-      buildYear: 2011,
-      elevatorNote: "多层步梯和小高层电梯为主",
-      coverPosterKey: unsplash("1560448204-e02f11c3d0e2"),
-      tags: ["三线高档环境", "物业服务好", "小区绿化很好", "靠近医院"],
-    },
-  ];
-  for (const c of communities) {
-    await db.community.upsert({ where: { id: c.id }, create: c, update: c });
-  }
+  // 1. 共享地理主表：直接同步 data/geo/yintan.json（保留既有全部 ID，绝不自动删除）
+  const geo = await syncGeoFile("data/geo/yintan.json");
 
   // 2. 2 家演示商户 + 带看顾问
   const providers = [
@@ -657,7 +527,7 @@ async function main() {
   }
 
   console.log(
-    `✅ 房产演示种子完成：1 城市、${districts.length} 片区、${communities.length} 小区、${providers.length} 商户、${properties.length} 套房源`,
+    `✅ 房产演示种子完成：1 城市（${geo.cityName}）、${geo.districtsUpserted} 片区、${geo.communitiesUpserted} 小区、${providers.length} 商户、${properties.length} 套房源`,
   );
 }
 

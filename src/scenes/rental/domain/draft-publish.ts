@@ -42,9 +42,15 @@ export async function publishListingDraft(opts: {
   try {
     result = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "RentalListingDraft" WHERE "id" = ${opts.draftId} FOR UPDATE`;
-      const draft = await tx.rentalListingDraft.findUnique({ where: { id: opts.draftId } });
+      const draft = await tx.rentalListingDraft.findUnique({
+        where: { id: opts.draftId },
+        include: { provider: { select: { cityId: true } } },
+      });
       if (!draft || draft.providerId !== opts.providerId) {
         throw fail(404, "not_found", "草稿不存在");
+      }
+      if (draft.provider.cityId && draft.cityId !== draft.provider.cityId) {
+        throw fail(400, "bad_city", `草稿城市（${draft.cityId}）与商户所属城市（${draft.provider.cityId}）不一致`);
       }
 
       if (draft.status === "PUBLISHED" && draft.publishedPropertyId) {

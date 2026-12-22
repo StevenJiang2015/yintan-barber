@@ -36,16 +36,30 @@ export function resolveRentalScope(raw?: Record<string, string | undefined>): Sc
   return { scopeKey, cityId, providerId, mode };
 }
 
+/**
+ * 私域入口权威城市推导：
+ * 当带了 ?p=<providerId> 且商户存在并设置了 cityId 时，强制以 Provider.cityId 为准
+ * （覆盖缺省 "yintan" 或错误 ?city=，同时保持 scopeKey = provider:<id> 不变）。
+ */
+export async function resolveEffectiveRentalCity<T extends { id: string; name: string; cityId: string | null; phone: string | null; config?: unknown }>(
+  scope: SceneScope,
+  providerRow: T | null,
+): Promise<{ cityId: string; cityRow: { id: string; name: string } | null }> {
+  const cityId = providerRow?.cityId || scope.cityId || DEFAULT_CITY_ID;
+  const cityRow = await db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } });
+  return { cityId, cityRow };
+}
+
 export async function buildRentalBootstrapData(user: User, scope: SceneScope): Promise<RentalBootstrapData> {
-  const cityId = scope.cityId || DEFAULT_CITY_ID;
-  const [cityRow, providerRow, totalProperties, activeOrderRow, featuredRes, memberships] = await Promise.all([
-    db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } }),
-    scope.providerId
-      ? db.provider.findFirst({
-          where: { id: scope.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
-          select: { id: true, name: true, phone: true, config: true },
-        })
-      : Promise.resolve(null),
+  const providerRow = scope.providerId
+    ? await db.provider.findFirst({
+        where: { id: scope.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
+        select: { id: true, name: true, cityId: true, phone: true, config: true },
+      })
+    : null;
+  const { cityId, cityRow } = await resolveEffectiveRentalCity(scope, providerRow);
+
+  const [totalProperties, activeOrderRow, featuredRes, memberships] = await Promise.all([
     db.property.count({
       where: {
         cityId,
@@ -75,7 +89,7 @@ export async function buildRentalBootstrapData(user: User, scope: SceneScope): P
 
   const intro = (providerRow?.config as { intro?: string } | null)?.intro;
   return {
-    city: cityRow ?? { id: cityId, name: "乳山银滩" },
+    city: cityRow ?? { id: cityId, name: cityId },
     scopeProvider: providerRow
       ? { id: providerRow.id, name: providerRow.name, phone: providerRow.phone ?? undefined, intro }
       : null,
@@ -114,21 +128,18 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
 
   async loadContext(user, slots, scope) {
     const resolved = scope ?? resolveRentalScope();
-    const cityId = resolved.cityId || DEFAULT_CITY_ID;
-    const [city, provider] = await Promise.all([
-      db.city.findUnique({ where: { id: cityId }, select: { id: true, name: true } }),
-      resolved.providerId
-        ? db.provider.findFirst({
-            where: { id: resolved.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
-            select: { id: true, name: true, phone: true },
-          })
-        : Promise.resolve(null),
-    ]);
+    const provider = resolved.providerId
+      ? await db.provider.findFirst({
+          where: { id: resolved.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
+          select: { id: true, name: true, cityId: true, phone: true },
+        })
+      : null;
+    const { cityId, cityRow: city } = await resolveEffectiveRentalCity(resolved, provider);
     return {
       user,
       scope: resolved,
       cityId: city?.id ?? cityId,
-      cityName: city?.name ?? "乳山银滩",
+      cityName: city?.name ?? cityId,
       provider,
       slots,
     };

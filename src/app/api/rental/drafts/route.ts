@@ -134,7 +134,14 @@ export const POST = handle(async (req: NextRequest) => {
     assertSafeKeyPrefix(key, posterPrefix, "图片");
   }
 
-  const cityId = body.cityId || DEFAULT_CITY_ID;
+  const provider = await db.provider.findUnique({
+    where: { id: body.providerId },
+    select: { cityId: true },
+  });
+  if (provider?.cityId && body.cityId && body.cityId !== provider.cityId) {
+    throw fail(400, "bad_city", `所选城市（${body.cityId}）与商户所属城市（${provider.cityId}）不一致`);
+  }
+  const cityId = provider?.cityId || body.cityId || DEFAULT_CITY_ID;
 
   const draft = await db.$transaction(async (tx) => {
     const created = await tx.rentalListingDraft.create({

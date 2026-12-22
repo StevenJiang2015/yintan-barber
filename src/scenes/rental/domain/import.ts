@@ -228,7 +228,7 @@ export async function upsertRentalBundleTx(
 
   for (const prop of bundle.properties) {
       assertVideoStorageKeys(prop.providerId, prop.media ?? []);
-      const provider = await tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true } });
+      const provider = await tx.provider.findUnique({ where: { id: prop.providerId }, select: { id: true, sceneId: true, cityId: true } });
       const city = await tx.city.findUnique({ where: { id: prop.cityId }, select: { id: true } });
       const district = await tx.district.findUnique({ where: { id: prop.districtId }, select: { id: true, cityId: true } });
       const community = await tx.community.findUnique({ where: { id: prop.communityId }, select: { id: true, districtId: true, cityId: true } });
@@ -237,12 +237,20 @@ export async function upsertRentalBundleTx(
       if (!provider || provider.sceneId !== RENTAL_SCENE_ID) {
         throw new Error(`房源 ${prop.id} 的商户不存在或非房产场景: ${prop.providerId}`);
       }
+      if (provider.cityId && provider.cityId !== prop.cityId) {
+        throw new Error(`房源 ${prop.id} 的城市（${prop.cityId}）与商户所属城市（${provider.cityId}）不一致`);
+      }
       if (!city) throw new Error(`房源 ${prop.id} 的城市不存在: ${prop.cityId}`);
       if (!district || district.cityId !== prop.cityId) {
         throw new Error(`房源 ${prop.id} 的片区不存在或不属于城市 ${prop.cityId}: ${prop.districtId}`);
       }
       if (!community || community.cityId !== prop.cityId) {
         throw new Error(`房源 ${prop.id} 的小区不存在或不属于城市 ${prop.cityId}: ${prop.communityId}`);
+      }
+      if (community.districtId !== prop.districtId) {
+        throw new Error(
+          `房源 ${prop.id} 的小区 ${prop.communityId} 归属片区 ${community.districtId}，与传入片区 ${prop.districtId} 不一致`,
+        );
       }
       if (existing && existing.providerId !== prop.providerId) {
         throw new Error(`房源 ${prop.id} 已归属其他商户（${existing.providerId}），禁止跨商户覆盖`);

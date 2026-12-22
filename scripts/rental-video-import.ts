@@ -42,7 +42,7 @@ function parseArgs(argv: string[]) {
   }
   return {
     providerId: typeof args.provider === "string" ? args.provider.trim() : "",
-    cityId: typeof args.city === "string" ? args.city.trim() : DEFAULT_CITY_ID,
+    cityId: typeof args.city === "string" ? args.city.trim() : "",
     dir: typeof args.dir === "string" ? args.dir.trim() : "",
     concurrency: Math.max(1, Math.min(5, Number(args.concurrency ?? 2) || 2)),
     dryRun: Boolean(args["dry-run"]),
@@ -98,12 +98,18 @@ async function main() {
 
   const provider = await db.provider.findUnique({
     where: { id: opts.providerId },
-    select: { id: true, name: true, sceneId: true },
+    select: { id: true, name: true, sceneId: true, cityId: true },
   });
   if (!provider || provider.sceneId !== "rental") {
     console.error(`商户不存在或非房产场景: ${opts.providerId}`);
     process.exit(1);
   }
+  if (provider.cityId && opts.cityId && opts.cityId !== provider.cityId) {
+    console.error(`城市参数冲突：--city=${opts.cityId} 与商户所属城市（${provider.cityId}）不一致`);
+    process.exit(1);
+  }
+  const effectiveCityId = provider.cityId || opts.cityId || DEFAULT_CITY_ID;
+  opts.cityId = effectiveCityId;
 
   const files = readdirSync(absDir)
     .filter((f) => EXT_TO_MIME[path.extname(f).toLowerCase()])

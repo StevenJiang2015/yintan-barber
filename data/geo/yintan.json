@@ -1,0 +1,116 @@
+{
+  "city": {
+    "id": "yintan",
+    "name": "乳山银滩",
+    "active": true
+  },
+  "districts": [
+    {
+      "id": "dist-yintan-west",
+      "name": "银滩西区",
+      "summary": "常住人口最密、早市与银滩医院集中、核心小区通市政集中供暖，适合带老人过冬与长住",
+      "tags": ["集中供暖", "早市便利", "医院近", "冬季常住"],
+      "sort": 1
+    },
+    {
+      "id": "dist-yintan-mid",
+      "name": "银滩中区",
+      "summary": "福如东海与大拇指商圈核心，一线海景开阔，度假配套最全",
+      "tags": ["一线海景", "商圈核心", "沙滩优质"],
+      "sort": 2
+    },
+    {
+      "id": "dist-yintan-east",
+      "name": "银滩东区",
+      "summary": "滨海大道新盘与精装托管公寓集中，安静整洁、适合暑期度假与远程办公",
+      "tags": ["精装公寓", "安静整洁", "近海"],
+      "sort": 3
+    }
+  ],
+  "communities": [
+    {
+      "id": "comm-haijing-huayuan",
+      "districtId": "dist-yintan-west",
+      "name": "海景花园",
+      "aliases": ["银滩海景花园", "西区海景花园"],
+      "lat": 36.7912,
+      "lng": 121.6285,
+      "hasCentralHeating": true,
+      "beachDistanceM": 450,
+      "buildYear": 2016,
+      "elevatorNote": "小高层全电梯入户，无障碍坡道完善",
+      "coverPosterKey": "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=750&q=80",
+      "tags": ["市政集中供暖", "电梯小高层", "步行5分钟早市", "近医院", "适合老人过冬"]
+    },
+    {
+      "id": "comm-yangguang-haian",
+      "districtId": "dist-yintan-mid",
+      "name": "阳光海岸",
+      "aliases": ["中区阳光海岸", "阳光海景"],
+      "lat": 36.7945,
+      "lng": 121.6532,
+      "hasCentralHeating": true,
+      "beachDistanceM": 180,
+      "buildYear": 2018,
+      "elevatorNote": "高层双电梯，地下车库直达",
+      "coverPosterKey": "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=750&q=80",
+      "tags": ["一线正海景", "市政集中供暖", "近大拇指商圈", "双电梯"]
+    },
+    {
+      "id": "comm-weilan-wan",
+      "districtId": "dist-yintan-west",
+      "name": "蔚蓝湾",
+      "aliases": ["西区蔚蓝湾"],
+      "lat": 36.7898,
+      "lng": 121.6194,
+      "hasCentralHeating": false,
+      "beachDistanceM": 650,
+      "buildYear": 2014,
+      "elevatorNote": "多层步梯为主，1-3 楼轻松上下",
+      "coverPosterKey": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=750&q=80",
+      "tags": ["高性价比", "安静社区", "买菜方便", "春秋旅居"]
+    },
+    {
+      "id": "comm-yuehai-gongguan",
+      "districtId": "dist-yintan-east",
+      "name": "悦海公馆",
+      "aliases": ["东区悦海公馆", "悦海公寓"],
+      "lat": 36.8015,
+      "lng": 121.6821,
+      "hasCentralHeating": false,
+      "beachDistanceM": 220,
+      "buildYear": 2020,
+      "elevatorNote": "全新精装公寓，24小时门禁与双电梯",
+      "coverPosterKey": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=750&q=80",
+      "tags": ["精装托管公寓", "全新家电", "配烘干机", "高速Wi-Fi", "多套可选"]
+    },
+    {
+      "id": "comm-shanshui-jiayuan",
+      "districtId": "dist-yintan-east",
+      "name": "山水嘉苑",
+      "aliases": ["东区山水嘉苑"],
+      "lat": 36.7898,
+      "lng": 121.6194,
+      "hasCentralHeating": false,
+      "beachDistanceM": 650,
+      "buildYear": 2011,
+      "elevatorNote": "多层步梯为主，1-3 楼轻松上下",
+      "coverPosterKey": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=750&q=80",
+      "tags": ["二线海景", "安静社区", "买菜方便", "靠近大学"]
+    },
+    {
+      "id": "comm-shenlan-xiaochen",
+      "districtId": "dist-yintan-east",
+      "name": "深蓝小城",
+      "aliases": ["东区深蓝小城"],
+      "lat": 36.7898,
+      "lng": 121.6194,
+      "hasCentralHeating": false,
+      "beachDistanceM": 650,
+      "buildYear": 2011,
+      "elevatorNote": "多层步梯和小高层电梯为主",
+      "coverPosterKey": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=750&q=80",
+      "tags": ["三线高档环境", "物业服务好", "小区绿化很好", "靠近医院"]
+    }
+  ]
+}
