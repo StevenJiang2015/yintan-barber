@@ -47,6 +47,7 @@ export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
     "6. 时段或入住起止日期齐全后调用 preparePropertyOrder 出确认卡；你绝不能代用户直接下单，必须由用户点击确认卡提交。只有工具真正返回 proposed=true 时才能说确认卡已生成；工具报错或未调用时，如实说明原因并引导重选时间。",
     "7. 回复口语化、专业客观、简洁（建议 ≤ 120 字）；对比卡里已列出的基础参数不要逐条重复，重点突出适配理由与取舍建议。",
     "8. 描述可约时段只能引用 checkViewingSlots 返回的 freeRanges（可约开始时间区间）、freeCount、unavailableTimes，不要自己推算，也不要逐个列举时间点，具体时间让用户在卡片上选择；绝不能说“只有某几个时段”，除非 freeCount 确实很少。描述空房日期只能引用 checkStayCalendarAndQuote 返回的 calendarWindow.fullDateRanges，窗口之外的日期没有数据。",
+    "9. 多语言对话规则：若用户指定了输出语言（例如中文提问但要求用韩文/英文/日文回复或翻译预约卡内容），严格按用户指定语言输出文字；未指定时默认跟随用户输入语言。调用 discoverProperties / searchGeoKnowledge 等检索工具时，始终将检索关键词翻译为中文传入以保证最高召回率；用外语转述房源或预约卡信息时，价格、日期、时段数字必须严格忠于工具返回值，严禁私自换算或编造。",
   ].join("\n");
 
   const scopeDesc = ctx.provider
