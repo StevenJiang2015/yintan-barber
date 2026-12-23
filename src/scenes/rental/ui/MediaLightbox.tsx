@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Calendar, ChevronLeft, ChevronRight, Play, Video, X } from "lucide-react";
 import type { CardHandlers } from "@/components/cards/types";
 import type { RentalMediaItem } from "../cards";
+import { RentalImage } from "./RentalImage";
 
 export type LightboxPayload = {
   propertyId: string;
@@ -96,11 +97,12 @@ export function RentalMediaLightboxHost({ sendAction }: { sendAction: CardHandle
         {current.type === "VIDEO" ? (
           <VideoViewport key={current.id} item={current} title={payload.propertyTitle} onFallback={() => setVideoFallback(true)} />
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element -- 走 OSS 分级缩放直链
-          <img
+          <RentalImage
             src={current.url || current.posterUrl}
             alt={current.caption || payload.propertyTitle}
             className="max-h-full max-w-full rounded-xl object-contain"
+            fallbackClassName="h-64 w-64 rounded-xl"
+            iconClassName="h-8 w-8"
           />
         )}
 
@@ -212,8 +214,12 @@ function VideoViewport({ item, title, onFallback }: { item: RentalMediaItem; tit
   return (
     <div className="relative flex w-full max-w-sm flex-col items-center overflow-hidden rounded-2xl border border-white/15 bg-zinc-900">
       <div className="relative aspect-video w-full overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element -- 走 OSS 分级缩放直链 */}
-        <img src={item.posterUrl} alt={item.caption || title} className="h-full w-full object-cover opacity-80" />
+        <RentalImage
+          src={item.posterUrl}
+          alt={item.caption || title}
+          className="h-full w-full object-cover opacity-80"
+          fallbackClassName="h-full w-full opacity-80"
+        />
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 px-4 text-center">
           {isFallback ? (
             <>

@@ -82,25 +82,40 @@ export function localDemoVideoUrl(key: string, publicDir = path.join(process.cwd
 
 export type SignedVideo = { url: string; expiresAt: Date };
 
+let warnedOssDirectFallback = false;
+
 /**
- * 按次签发视频播放地址（视频私有读 + CDN URL 鉴权，链接过期即失效，杜绝永久直链被转发盗刷）。
- * - 已配置 MEDIA_CDN_AUTH_KEY：OSS key 拼 CDN 域名后签名，实际过期时间 = now + ttlSec；
- * - 未配置签名 Key：仅 DEMO_MODE 返回直链（演示外链、配置了 MEDIA_BASE_URL 的地址，或 `public/` 下的本地视频文件），生产返回 null 由调用方降级为封面。
+ * 按次签发视频播放地址（视频私有读 + 短时效签名，链接过期即失效，杜绝永久直链被转发盗刷）。
+ * 优先级：
+ * 1. 已配置 MEDIA_CDN_AUTH_KEY 且有 MEDIA_BASE_URL：CDN A 型鉴权 URL，实际过期时间 = now + ttlSec；
+ * 2. 未配置 CDN 鉴权（或无 MEDIA_BASE_URL）但已配置 OSS 视频桶：直接回退签发 OSS V1 临时只读 GET URL（非 DEMO 打一次告警）；
+ * 3. 否则仅 DEMO_MODE 返回演示外链或 `public/` 下的本地视频文件；生产返回 null 由调用方降级为封面。
  */
 export function signedVideoUrl(key: string, ttlSec: number, now = new Date()): SignedVideo | null {
   const e = env();
   const expiresAt = new Date(now.getTime() + ttlSec * 1000);
   const external = /^https?:\/\//.test(key);
-  if (!e.MEDIA_CDN_AUTH_KEY || external) {
-    if (!e.demo) return null;
-    const raw = videoUrl(key) ?? localDemoVideoUrl(key);
-    return raw ? { url: raw, expiresAt } : null;
+  if (e.MEDIA_CDN_AUTH_KEY && !external) {
+    const raw = videoUrl(key);
+    if (raw) {
+      // 控制台有效时长固定，回拨 timestamp 使「timestamp + 控制台时长」恰好等于期望过期时间
+      const ts = Math.floor(now.getTime() / 1000) + ttlSec - e.MEDIA_CDN_AUTH_TTL;
+      return { url: signCdnTypeA(raw, e.MEDIA_CDN_AUTH_KEY, ts, randomBytes(8).toString("hex")), expiresAt };
+    }
   }
-  const raw = videoUrl(key);
-  if (!raw) return null;
-  // 控制台有效时长固定，回拨 timestamp 使「timestamp + 控制台时长」恰好等于期望过期时间
-  const ts = Math.floor(now.getTime() / 1000) + ttlSec - e.MEDIA_CDN_AUTH_TTL;
-  return { url: signCdnTypeA(raw, e.MEDIA_CDN_AUTH_KEY, ts, randomBytes(8).toString("hex")), expiresAt };
+  if (!external && ossConfigured("video")) {
+    const ossUrl = signOssGetUrl({ objectKey: key, kind: "video", ttlSec, now });
+    if (ossUrl) {
+      if (!e.demo && !warnedOssDirectFallback) {
+        warnedOssDirectFallback = true;
+        console.warn("[media] 未配置 MEDIA_CDN_AUTH_KEY / MEDIA_BASE_URL，视频播放正在回退为 OSS 私有直连临时签名（接入 CDN 后可降本并启用日封顶）");
+      }
+      return { url: ossUrl, expiresAt };
+    }
+  }
+  if (!e.demo) return null;
+  const raw = videoUrl(key) ?? localDemoVideoUrl(key);
+  return raw ? { url: raw, expiresAt } : null;
 }
 
 /** 视频首帧封面图 URL（列表默认 360px WebP，杜绝列表页加载 <video>） */
@@ -256,4 +271,33 @@ export async function uploadBufferToOss(opts: {
     throw new Error(`OSS 上传失败 (${res.status}): ${body.slice(0, 200)}`);
   }
   return { ok: true, url };
+}
+
+/** 服务端/离线 CLI 专用：通过 V1 签名 HEAD 检查 OSS 对象是否已存在及字节大小（用于幂等增量同步） */
+export async function headOssObject(opts: {
+  kind: OssMediaKind;
+  objectKey: string;
+}): Promise<{ exists: boolean; contentLength: number | null }> {
+  const cfg = resolveOssConfig(opts.kind);
+  if (!cfg) return { exists: false, contentLength: null };
+  const cleanKey = opts.objectKey.replace(/^\/+/, "");
+  const date = new Date().toUTCString();
+  const stringToSign = `HEAD\n\n\n${date}\n/${cfg.bucket}/${cleanKey}`;
+  const signature = createHmac("sha1", cfg.sk).update(stringToSign).digest("base64");
+  const url = `https://${cfg.host}/${encodeOssKeyPath(cleanKey)}`;
+  const res = await fetch(url, {
+    method: "HEAD",
+    headers: {
+      Date: date,
+      Authorization: `OSS ${cfg.ak}:${signature}`,
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 404) return { exists: false, contentLength: null };
+  if (!res.ok) {
+    throw new Error(`OSS HEAD 失败 (${res.status}): ${cleanKey}`);
+  }
+  const lenHeader = res.headers.get("content-length");
+  const contentLength = lenHeader !== null && /^\d+$/.test(lenHeader) ? Number(lenHeader) : null;
+  return { exists: true, contentLength };
 }

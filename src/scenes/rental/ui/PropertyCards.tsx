@@ -7,6 +7,7 @@ import { fmtPrice } from "@/core/time";
 import type { PropertySummary, RentalBootstrapData, RentalCard } from "../cards";
 import { buildRentalQuery } from "./compare-pick";
 import { openRentalMediaLightbox } from "./MediaLightbox";
+import { RentalImage } from "./RentalImage";
 
 function formatDur(sec?: number) {
   if (!sec || sec <= 0) return "实拍";
@@ -59,13 +60,13 @@ export function PropertyComparisonCard({
               onClick={() => openVideo(p)}
               className="group relative h-[132px] w-full cursor-pointer overflow-hidden bg-slate-800 text-left"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- OSS 分级缩略图直链 */}
-              <img
+              <RentalImage
                 src={p.coverUrl}
                 alt={p.title}
                 loading="lazy"
                 draggable={false}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                fallbackClassName="h-full w-full"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
               {p.hasVideo && (
@@ -335,8 +336,12 @@ export function PropertyDetailCard({
         onClick={() => openAt(0)}
         className="group relative block h-[176px] w-full cursor-pointer overflow-hidden bg-slate-900 text-left"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- OSS 分级详情图 */}
-        <img src={p.coverUrl} alt={p.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+        <RentalImage
+          src={p.coverUrl}
+          alt={p.title}
+          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          fallbackClassName="h-full w-full"
+        />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
         {p.hasVideo && (
           <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-teal-700/95 px-3 py-1 text-xs font-semibold text-white shadow-sm">
@@ -363,8 +368,14 @@ export function PropertyDetailCard({
               onClick={() => openAt(idx)}
               className="relative h-12 w-16 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-gray-200"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- OSS 缩略图 */}
-              <img src={m.posterUrl} alt={m.caption || m.roomTag} loading="lazy" className="h-full w-full object-cover" />
+              <RentalImage
+                src={m.posterUrl}
+                alt={m.caption || m.roomTag}
+                loading="lazy"
+                className="h-full w-full object-cover"
+                fallbackClassName="h-full w-full"
+                iconClassName="h-3.5 w-3.5"
+              />
               {m.type === "VIDEO" && (
                 <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
                   <Play className="h-3.5 w-3.5 fill-current" />

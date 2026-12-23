@@ -23,6 +23,7 @@
     "rental:import": "tsx scripts/rental-import.ts",
     "rental:video-import": "tsx scripts/rental-video-import.ts",
     "images:migrate-oss": "tsx scripts/migrate-images-to-oss.ts",
+    "videos:sync-oss": "tsx scripts/sync-videos-to-oss.ts",
     "eval:rental": "tsx scripts/eval-rental.ts",
     "test:scene": "tsx --test scripts/scene.test.ts",
     "test:agent": "tsx --test scripts/agent-loop.test.ts",

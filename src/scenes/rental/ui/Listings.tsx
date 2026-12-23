@@ -13,6 +13,7 @@ import {
   type PendingRentalCompare,
   type PendingRentalView,
 } from "./compare-pick";
+import { RentalImage } from "./RentalImage";
 
 const INTENT_TABS = [
   ["SALE", "买卖看房"],
@@ -303,12 +304,12 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
                     className="block w-full cursor-pointer text-left"
                   >
                     <div className="relative h-40 w-full overflow-hidden bg-slate-800">
-                      {/* eslint-disable-next-line @next/next/no-img-element -- 静态分级 WebP 封面直链 */}
-                      <img
+                      <RentalImage
                         src={item.coverUrl}
                         alt={item.title}
                         loading="lazy"
                         className="h-full w-full object-cover"
+                        fallbackClassName="h-full w-full"
                       />
                       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
                       {item.hasVideo && (

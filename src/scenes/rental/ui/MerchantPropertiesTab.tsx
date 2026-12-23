@@ -23,6 +23,7 @@ import { api, ApiError } from "@/components/api";
 import { computeDraftMissingFields, MISSING_FIELD_LABELS } from "../cards";
 import type { RentalDraftPayload } from "../domain/draft-extract";
 import type { MerchantPropertyItem } from "../domain/merchant-properties";
+import { RentalImage } from "./RentalImage";
 
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 const MAX_VIDEO_SEC = 180;
@@ -1144,10 +1145,12 @@ export default function MerchantPropertiesTab({
                   key={d.id}
                   className="flex items-center gap-2.5 rounded-xl border border-gray-200/80 bg-white p-2.5 shadow-2xs"
                 >
-                  <img
+                  <RentalImage
                     src={d.posterUrl}
                     alt={d.titlePreview}
                     className="h-12 w-12 shrink-0 rounded-lg bg-gray-100 object-cover"
+                    fallbackClassName="h-12 w-12 shrink-0 rounded-lg"
+                    iconClassName="h-4 w-4"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-bold text-gray-900">{d.titlePreview}</div>
@@ -1282,7 +1285,13 @@ export default function MerchantPropertiesTab({
                   <>
                     <div className="flex items-start gap-2.5">
                       <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-gray-100">
-                        <img src={p.coverUrl} alt={p.title} className="h-full w-full object-cover" />
+                        <RentalImage
+                          src={p.coverUrl}
+                          alt={p.title}
+                          className="h-full w-full object-cover"
+                          fallbackClassName="h-full w-full"
+                          iconClassName="h-4 w-4"
+                        />
                         {p.hasVideo && (
                           <span className="absolute right-0.5 bottom-0.5 rounded bg-black/65 px-1 text-[9px] font-medium text-white">
                             视频

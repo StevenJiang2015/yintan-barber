@@ -16,7 +16,7 @@ process.env.OSS_ACCESS_KEY_SECRET = "test-sk";
 
 import { db } from "../src/core/db";
 import { HttpError } from "../src/core/http";
-import { signOssGetUrl, signOssPostPolicy } from "../src/core/media";
+import { signedVideoUrl, signOssGetUrl, signOssPostPolicy } from "../src/core/media";
 import { discoverProperties, DEFAULT_CITY_ID } from "../src/scenes/rental/domain/discovery";
 import {
   buildKeyframeOffsetsMs,
@@ -99,6 +99,17 @@ test("1. OSS PostPolicy 与私有读临时 GET 签名（区分视频/图片 Buck
   assert.equal(parsed.searchParams.get("OSSAccessKeyId"), "test-ak");
   assert.equal(parsed.searchParams.get("x-oss-process"), "video/snapshot,t_5000,f_jpg,w_750,m_fast");
   assert.ok(parsed.searchParams.get("Signature"));
+
+  // 未配置 MEDIA_CDN_AUTH_KEY 时，signedVideoUrl 自动回退签发 OSS V1 临时只读 GET URL（复用 ttlSec）
+  const fallbackSigned = signedVideoUrl("providers/p1/videos/202612/a.mp4", 900, now);
+  assert.ok(fallbackSigned);
+  const fbUrl = new URL(fallbackSigned.url);
+  assert.equal(fbUrl.host, "yintan-video-test.oss-cn-qingdao.aliyuncs.com");
+  assert.equal(fbUrl.pathname, "/providers/p1/videos/202612/a.mp4");
+  assert.equal(fbUrl.searchParams.get("OSSAccessKeyId"), "test-ak");
+  assert.equal(fbUrl.searchParams.get("Expires"), String(Math.floor(now.getTime() / 1000) + 900));
+  assert.ok(fbUrl.searchParams.get("Signature"));
+  assert.equal(fallbackSigned.expiresAt.toISOString(), new Date(now.getTime() + 900 * 1000).toISOString());
 });
 
 test("2. 规则抽取、缺失项计算与无声视频关键帧偏移（纯函数）", () => {
