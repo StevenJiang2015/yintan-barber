@@ -42,6 +42,7 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
   }, [config, scopeKeyRaw]);
 
   const [bootstrap, setBootstrap] = useState<BootstrapEnvelope<unknown> | null>(null);
+  const [loadedHistoryKey, setLoadedHistoryKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -95,10 +96,18 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
         await loadBootstrap();
         const qs = toQueryString({ scene: sceneId, ...scope });
         const res = await api<{ messages: ChatMessage[] }>(`/api/chat/history${qs}`);
-        setMessages(res.messages);
-        lastIdRef.current = res.messages.at(-1)?.id ?? null;
-        const lastSug = [...res.messages].reverse().find((x) => x.role !== "user")?.suggestions;
-        if (lastSug) setSuggestions(lastSug);
+        if (!busyRef.current) {
+          setMessages(res.messages);
+          lastIdRef.current = res.messages.at(-1)?.id ?? null;
+          const lastSug = [...res.messages].reverse().find((x) => x.role !== "user")?.suggestions;
+          if (lastSug) setSuggestions(lastSug);
+        } else {
+          setMessages((prev) => {
+            const ids = new Set(prev.map((x) => x.id));
+            return [...res.messages.filter((x) => !ids.has(x.id)), ...prev];
+          });
+        }
+        setLoadedHistoryKey(loadKey);
         if (res.messages.length) scrollToBottom();
       } catch (e) {
         setError(e instanceof ApiError ? e.message : "加载失败，请刷新重试");
@@ -136,14 +145,21 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
       scrollToBottom();
 
       let started = false;
+      let latestReply = reply;
       const update = (fn: (r: ChatMessage) => ChatMessage) => {
         if (!started) {
           started = true;
+          latestReply = fn(reply);
           setTyping(false);
           setStatusText(null);
-          setMessages((prev) => [...prev, fn(reply)]);
+          setMessages((prev) => [...prev, latestReply]);
         } else {
-          setMessages((prev) => prev.map((x) => (x.id === tmpId || x.id === reply.id ? fn(x) : x)));
+          latestReply = fn(latestReply);
+          setMessages((prev) => {
+            const idx = prev.findIndex((x) => x.id === tmpId || x.id === reply.id);
+            if (idx === -1) return [...prev, latestReply];
+            return prev.map((x) => (x.id === tmpId || x.id === reply.id ? fn(x) : x));
+          });
         }
       };
 
@@ -212,8 +228,8 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
     }
   }, [sceneId, scope, loadBootstrap]);
 
-  // 挂载场景自定义副作用（如有）
-  config.useSceneEffects?.({ ready: !!bootstrap, sendAction });
+  // 挂载场景自定义副作用（如有）：必须等 bootstrap 与首次历史消息都就绪后再消费待办动作，避免历史返回覆盖在途流式回复
+  config.useSceneEffects?.({ ready: !!bootstrap && loadedHistoryKey === loadKey, sendAction });
 
   const h: CardHandlers = useMemo(
     () => ({
