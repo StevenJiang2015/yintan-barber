@@ -7,12 +7,12 @@ import type { RentalIntent, RentalMessageCard as Card } from "./cards";
 import { findAvailableUnit, getPropertyStayCalendar, mergeFullDateRanges } from "./domain/availability";
 import { addIsoDays, parseRentConfig } from "./domain/config";
 import { comparePropertiesByIds, discoverProperties, getPropertyDetailById } from "./domain/discovery";
-import { orderFullInclude, proposeStayOrder, proposeViewingOrder, toRentalOrderView } from "./domain/order";
+import { orderFullInclude, proposeStayOrder, proposeViewingOrder, toRentalOrderView, updateMyPropertyOrderRemark } from "./domain/order";
 import { calculateStayQuote, factsFromQuote } from "./domain/pricing";
 import { getViewingSchedule, summarizeDaySlots } from "./domain/viewing";
 import type { RentalCtx } from "./prompt";
 
-// 房产场景 9 个工具：严格遵守 ToolKind = "read" | "draft" | "propose"（零写业务库权限）
+// 房产场景 10 个工具：严格遵守 ToolKind = "read" | "draft" | "propose"（除本人待处理订单备注外不直写核心订单状态）
 // 与 V0 租户闭包隔离（所有 Schema 物理上不接收 userId / cityId / providerId）。
 
 export const searchGeoKnowledgeTool = defineTool({
@@ -596,6 +596,34 @@ export const getMyPropertyOrdersTool = defineTool({
   },
 });
 
+export const updateMyPropertyOrderRemarkTool = defineTool({
+  name: "updateMyPropertyOrderRemark",
+  description:
+    "修改或补充用户已提交（待确认/已确认）的看房预约或租房意向单备注，直接落库保存并通知商户。用户对已提交订单补充备注时必须调用本工具，绝不要重发新的预约确认卡。",
+  kind: "propose",
+  schema: z.object({
+    remark: z.string().trim().min(1).max(120).describe("新的完整备注内容（1–120 字）"),
+    orderNo: z.string().trim().max(32).optional().describe("订单号（如 RV261223GL5Q）；未指定时默认更新最近一笔待处理订单"),
+  }),
+  async run(ctx: RentalCtx, args) {
+    const { order } = await updateMyPropertyOrderRemark({
+      userId: ctx.user.id,
+      providerId: ctx.scope.providerId,
+      orderNo: args.orderNo,
+      remark: args.remark,
+    });
+    return {
+      result: {
+        updated: true,
+        orderNo: order.orderNo,
+        status: order.statusText,
+        remark: order.remark,
+      },
+      cards: [{ type: "rental_order_status" as const, order }],
+    };
+  },
+});
+
 export const rentalTools: readonly ToolDef<RentalCtx, Card>[] = [
   searchGeoKnowledgeTool,
   discoverPropertiesTool,
@@ -606,4 +634,5 @@ export const rentalTools: readonly ToolDef<RentalCtx, Card>[] = [
   updateRentalStateTool,
   preparePropertyOrderTool,
   getMyPropertyOrdersTool,
+  updateMyPropertyOrderRemarkTool,
 ];

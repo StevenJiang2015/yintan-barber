@@ -9,6 +9,7 @@ import { signRentalMerchantLink } from "./tokens";
 
 export type RentalNotifyEvent =
   | "order_submitted"
+  | "order_remark_updated"
   | "order_confirm"
   | "order_reject"
   | "order_cancel"
@@ -91,6 +92,18 @@ export function buildRentalNotification(
           title: `🏠 新${kindLabel}待确认（#${o.orderNo}）`,
           detail: `${o.property.community.name} · ${o.property.title}｜${schedule}｜${o.guests}人${pricePart}｜客户 ${maskedCustomerPhone ?? "未留手机"}${remarkPart}`,
           remark: "点此直达商户工作台一键确认或婉拒",
+          url: urls.merchantUrl,
+        },
+      };
+
+    case "order_remark_updated":
+      return {
+        to: merchant,
+        allChannels: true,
+        message: {
+          title: `📝 客户补充了${kindLabel}备注（#${o.orderNo}）`,
+          detail: `${o.property.community.name} · ${o.property.title}｜${schedule}${remarkPart}`,
+          remark: "点此直达商户工作台查看最新备注",
           url: urls.merchantUrl,
         },
       };

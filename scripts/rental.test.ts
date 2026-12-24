@@ -432,5 +432,98 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
   );
   assert.equal(merchantCanceled.to.openid, "wx_user_1");
   assert.equal(merchantCanceled.allChannels, undefined);
+
+  const remarkUpdated = buildRentalNotification(
+    "order_remark_updated",
+    { ...sampleOrder, remark: "希望下午三点后看房" },
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+  );
+  assert.equal(remarkUpdated.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.equal(remarkUpdated.allChannels, true);
+  assert.ok(remarkUpdated.message.detail.includes("希望下午三点后看房"));
+});
+
+test("已提交订单补充备注：真实落库、写事件、发通知、拦截越权与终态订单", async () => {
+  const { updateMyPropertyOrderRemark } = await import("../src/scenes/rental/domain/order");
+  const { HttpError } = await import("../src/core/http");
+  const baseOrder = await db.propertyOrder.findFirst({
+    where: { status: "PENDING" },
+    select: { id: true, orderNo: true, userId: true, providerId: true, remark: true },
+    orderBy: { createdAt: "desc" },
+  });
+  assert.ok(baseOrder, "需有种子 PENDING 订单");
+
+  const nextRemark = "测试补充备注-靠近电梯";
+  const createdEventIds: string[] = [];
+  const beforeJobs = await db.job.findMany({
+    where: { type: "rental.notify" },
+    select: { id: true },
+  });
+  const beforeJobIds = new Set(beforeJobs.map((j) => j.id));
+
+  try {
+    const res = await updateMyPropertyOrderRemark({
+      userId: baseOrder.userId,
+      orderNo: baseOrder.orderNo,
+      providerId: baseOrder.providerId,
+      remark: `  ${nextRemark}  `,
+    });
+    assert.equal(res.order.remark, nextRemark);
+
+    const persisted = await db.propertyOrder.findUniqueOrThrow({ where: { id: baseOrder.id } });
+    assert.equal(persisted.remark, nextRemark);
+
+    const ev = await db.propertyOrderEvent.findFirst({
+      where: { orderId: baseOrder.id, note: `用户更新备注：${nextRemark}` },
+    });
+    assert.ok(ev);
+    createdEventIds.push(ev.id);
+
+    const jobsAfter = await db.job.findMany({
+      where: { type: "rental.notify" },
+      select: { id: true, payload: true },
+    });
+    const newJob = jobsAfter.find(
+      (j) =>
+        !beforeJobIds.has(j.id) &&
+        typeof j.payload === "object" &&
+        j.payload !== null &&
+        (j.payload as { event?: string; orderId?: string }).event === "order_remark_updated" &&
+        (j.payload as { event?: string; orderId?: string }).orderId === baseOrder.id,
+    );
+    assert.ok(newJob, "应入队 order_remark_updated 通知任务");
+    await db.job.delete({ where: { id: newJob.id } });
+
+    await assert.rejects(
+      () =>
+        updateMyPropertyOrderRemark({
+          userId: "someone-else-user",
+          orderNo: baseOrder.orderNo,
+          remark: "越权备注",
+        }),
+      (err) => err instanceof HttpError && err.status === 404,
+    );
+
+    const completed = await db.propertyOrder.findFirst({
+      where: { status: { in: ["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"] } },
+      select: { userId: true, orderNo: true },
+    });
+    if (completed) {
+      await assert.rejects(
+        () =>
+          updateMyPropertyOrderRemark({
+            userId: completed.userId,
+            orderNo: completed.orderNo,
+            remark: "终态备注",
+          }),
+        (err) => err instanceof HttpError && err.status === 409,
+      );
+    }
+  } finally {
+    await db.propertyOrder.update({ where: { id: baseOrder.id }, data: { remark: baseOrder.remark } });
+    if (createdEventIds.length) {
+      await db.propertyOrderEvent.deleteMany({ where: { id: { in: createdEventIds } } });
+    }
+  }
 });
 

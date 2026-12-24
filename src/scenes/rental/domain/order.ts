@@ -1,4 +1,5 @@
 import type { Prisma, User } from "@/generated/prisma/client";
+import { moderateText } from "@/core/adapters/moderation";
 import { appendEventForUser } from "@/core/conversation";
 import { collectErrorText, db } from "@/core/db";
 import { fail } from "@/core/http";
@@ -443,4 +444,71 @@ export async function createPropertyOrder(params: {
     }
     throw err;
   }
+}
+
+const EDITABLE_REMARK_STATUSES = new Set<RentalOrderStatus>(["PENDING", "CONFIRMED"]);
+
+/**
+ * 原地更新已提交订单的备注（仅限本人名下 PENDING / CONFIRMED 订单）：
+ * 同步写入 PropertyOrder.remark、记录 PropertyOrderEvent，并异步通知商户查看最新备注。
+ */
+export async function updateMyPropertyOrderRemark(params: {
+  userId: string;
+  remark: string;
+  orderId?: string;
+  orderNo?: string;
+  providerId?: string;
+}): Promise<{ order: RentalOrderView; previousRemark: string | null }> {
+  const remark = params.remark.trim();
+  if (!remark || remark.length > 120) {
+    throw fail(400, "bad_request", "备注内容需在 1–120 字之间");
+  }
+  const mod = await moderateText(remark);
+  if (!mod.ok) {
+    throw fail(400, "content_rejected", "这条备注暂时无法处理，换个说法试试");
+  }
+
+  return db.$transaction(async (tx) => {
+    const whereBase = {
+      userId: params.userId,
+      ...(params.providerId ? { providerId: params.providerId } : {}),
+    };
+    const existing = params.orderId
+      ? await tx.propertyOrder.findFirst({ where: { ...whereBase, id: params.orderId } })
+      : params.orderNo
+        ? await tx.propertyOrder.findFirst({ where: { ...whereBase, orderNo: params.orderNo.trim().toUpperCase() } })
+        : await tx.propertyOrder.findFirst({
+            where: { ...whereBase, status: { in: ["PENDING", "CONFIRMED"] } },
+            orderBy: { createdAt: "desc" },
+          });
+
+    if (!existing) {
+      throw fail(404, "not_found", "未找到可修改备注的待处理订单");
+    }
+    if (!EDITABLE_REMARK_STATUSES.has(existing.status)) {
+      throw fail(409, "order_not_editable", "该订单已结束或已取消，无法再修改备注");
+    }
+
+    const updated = await tx.propertyOrder.update({
+      where: { id: existing.id },
+      data: { remark },
+      include: orderFullInclude,
+    });
+
+    await tx.propertyOrderEvent.create({
+      data: {
+        orderId: existing.id,
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        actor: "user",
+        note: `用户更新备注：${remark}`,
+      },
+    });
+
+    if (existing.remark !== remark) {
+      await enqueue(tx, `${RENTAL_SCENE_ID}.notify`, { orderId: existing.id, event: "order_remark_updated" }, new Date());
+    }
+
+    return { order: toRentalOrderView(updated), previousRemark: existing.remark };
+  });
 }
