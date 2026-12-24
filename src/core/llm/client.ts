@@ -90,6 +90,10 @@ function lookupModelPrice(model: string) {
   for (const [prefix, price] of Object.entries(MODEL_PRICE_CNY_PER_M)) {
     if (lower.startsWith(prefix)) return price;
   }
+  // 兼容 qwen3.8-flash / qwen3-plus / qwen3-max / qwen3-turbo 等带版本号的模型名
+  if (lower.includes("flash")) return MODEL_PRICE_CNY_PER_M["qwen-flash"];
+  if (lower.includes("turbo")) return MODEL_PRICE_CNY_PER_M["qwen-turbo"];
+  if (lower.includes("max")) return MODEL_PRICE_CNY_PER_M["qwen-max"];
   return MODEL_PRICE_CNY_PER_M["qwen-plus"];
 }
 

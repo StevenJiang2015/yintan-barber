@@ -11,6 +11,7 @@ import { chatEnvelopeSchema } from "../src/core/agent/chat";
 import { runToolLoop, TurnTimeoutError, type StreamFactory, type Turn } from "../src/core/agent/runner";
 import { defineTool, GENERIC_TOOL_ERROR, MAX_TOOL_RESULT_CHARS, ToolError, type ToolDef } from "../src/core/agent/tool";
 import { HttpError, parseJsonBodyWithLimit } from "../src/core/http";
+import { estimateCostMicroCny } from "../src/core/llm/client";
 import { haircutTools } from "../src/scenes/haircut/tools";
 
 // 离线回归：用脚本化的“假模型”回放每一轮输出，验证工具循环的调度、纠错、收尾与脱敏行为，不依赖真实 LLM 与数据库。
@@ -318,4 +319,21 @@ test("对话入口安全：拦截非 JSON 文件上传、超限请求体（含�
   });
   const parsed = await parseJsonBodyWithLimit(ok, chatEnvelopeSchema, 16 * 1024);
   assert.equal(parsed.text, "推荐两居");
+});
+
+test("成本估算：兼容带版本号的百炼模型名（如 qwen3.8-flash）", () => {
+  const usage = { promptTokens: 1000, cachedTokens: 200, completionTokens: 100 };
+  assert.equal(
+    estimateCostMicroCny("qwen3.8-flash", usage),
+    estimateCostMicroCny("qwen-flash", usage),
+  );
+  assert.equal(
+    estimateCostMicroCny("qwen3-turbo", usage),
+    estimateCostMicroCny("qwen-turbo", usage),
+  );
+  assert.equal(
+    estimateCostMicroCny("qwen3-max", usage),
+    estimateCostMicroCny("qwen-max", usage),
+  );
+  assert.ok(estimateCostMicroCny("qwen3.8-flash", usage) < estimateCostMicroCny("qwen-plus", usage));
 });

@@ -453,7 +453,9 @@ export async function runSceneLLMWithMeta<Ctx, TSlots extends Record<string, unk
             max_tokens: maxOutputTokens,
             stream: true,
             stream_options: { include_usage: true },
-          },
+            // 关闭百炼 Qwen3/3.8 系列默认深度思考，避免隐性推理 Token 放大延迟与 API 成本
+            enable_thinking: false,
+          } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & { enable_thinking?: boolean },
           { signal },
         );
       },

@@ -42,6 +42,9 @@ export async function handleChatTurn<Ctx extends { slots: TSlots }, TSlots exten
 ): Promise<Response> {
   if (!input.text && input.action === undefined) throw fail(400, "bad_request", "消息不能为空");
   await checkRateLimit(`chat:${user.id}`, 20, 60_000);
+  if (opts.ip) {
+    await checkRateLimit(`chat-ip:${opts.ip.slice(0, 64)}`, 40, 60_000);
+  }
 
   let action: TAction | undefined;
   if (input.action !== undefined) {
