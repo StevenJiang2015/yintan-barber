@@ -1,7 +1,8 @@
 # 基础报表 + AI 问数：设计与开发计划
 
-> 适用版本：门店标准版 ¥1,999（基础报表）/ 团队旗舰版 ¥3,999（基础报表 + AI 问数）
-> 范围：仅 `rental` 场景；尽量复用现有的 `PropertyOrder`、`PropertyOrderEvent`、`RentalBlock`、`AgentTrace`、`QuotaCounter`、`plan.ts`、`cron/tick`
+> 适用版本：门店标准版 ¥1,999（基础报表）/ 团队进阶版 ¥3,999（基础报表 + AI 问数；「旗舰版」名称预留给未来更高档位）
+> 范围：仅 `rental` 场景；尽量复用现有的 `PropertyOrder`、`PropertyOrderEvent`、`RentalBlock`、`AgentTrace`、`AuditLog`、`QuotaCounter`、`plan.ts`、`cron/tick`
+> 配套指标字典：[REPORTS_METRICS.md](file:///Users/stevenjiang2020/Projects/yintan-barber/docs/REPORTS_METRICS.md)（M0 定稿交付物）
 
 ## 0. 已对齐的决策
 
@@ -14,7 +15,8 @@
 | 5 | AI 问数方案 | 长期是“语义层优先，覆盖不了再用受限 Text-to-SQL”；**第一期只做语义层**，回答不了的问题记录下来，二期按真实问题补 Text-to-SQL |
 | 6 | 展示位置 | 商户工作台新增第 5 个 **「报表」Tab（仅 OWNER 可见）**，图表自己用 SVG 写；AI 问数是报表页顶部的提问框 |
 | 7 | 套餐与额度 | 功能开关 `reports`（STANDARD、TEAM 开启）+ 额度 `aiAskDay`（TEAM 每天 50 次，可用 `planOverrides` 加赠）；套餐过期（LAPSED）后报表只读、AI 问数关闭 |
-| 8 | 隐私与保留 | 事件只存 id 和枚举字段（不存手机号、对话原文、IP）；同一客户 + 同一房源的曝光 30 分钟内只记一次；保留 13 个月，每天由 cron 分批清理 |
+| 8 | 隐私与保留 | 事件只存 id、`actorKey`（登录/有会话取 `u:<userId>`，无会话取脱敏哈希，不落原始 IP）和枚举字段（不存手机号、对话原文）；同一主体 + 同一房源的曝光 30 分钟内只记一次；保留 13 个月，每天由 cron 分批清理 |
+| 9 | 套餐命名与文档口径 | `TEAM` 统一为**「团队进阶版」**（「旗舰版」预留）；对外宣传中“获客漏斗”和“顾问业绩”标明为二期，一期聚焦**订单侧转化漏斗 + 5 张核心经营报表** |
 
 ---
 
@@ -22,12 +24,15 @@
 
 | 报表需要的数据 | 现有来源 | 缺口 → 处理方式 |
 |---|---|---|
-| 预约的发起、确认、完成、拒绝 | `PropertyOrder`（status / kind / intent / viewingMode / startAt / rejectReason）+ `PropertyOrderEvent`（状态流转时间） | ✅ 直接用，**上线当天就有历史数据** |
+| 预约的发起、确认、完成、拒绝 | `PropertyOrder`（status / kind / intent / viewingMode / startAt / rejectReason）+ `PropertyOrderEvent`（状态流转时间） | ✅ 直接用，**上线当天就有历史数据**；⚠️ 备注更新（`cb67d68`）也会写 `fromStatus === toStatus` 的事件行，统计状态流转时必须过滤 `fromStatus IS DISTINCT FROM toStatus` |
 | 短租入住 / 线下锁档 | `PropertyOrder(kind=STAY, checkIn/checkOut, estPriceCents)` + `RentalBlock` + `RentalUnit` | ✅ 直接用 |
-| 房源曝光、详情、对比 | 只有 `AgentTrace.toolCalls`（只记了工具名，没记 propertyIds）；房源库列表页没有记录 | ❌ → `RentalEvent` |
-| 视频播放 | `QuotaCounter` 里的月度流量桶和 2 小时去重键（会过期，没有房源维度） | ❌ → 在 `requestVideoPlay` 成功时写 `RentalEvent` |
+| 房源曝光、详情、对比 | 只有 `AgentTrace.toolCalls`（只记了工具名/耗时/成败，没记 `propertyIds`）；`compare_properties(summarize: true)` 会绕过 `comparePropertiesTool`；`/api/rental/listings` 无会话校验 | ❌ → `RentalEvent`（同时覆盖工具层、`summarizeSelectedComparison` 与 `/listings`） |
+| 视频播放 | `QuotaCounter` 里的月度流量桶和 2 小时去重键（会过期，没有房源维度） | ❌ → 在 `requestVideoPlay` 放行且 `dedup.count === 1`（未超额回退）时写 `RentalEvent`，由路由传入经枚举校验的 `surface` / `source` |
 | 客户需求 | `Conversation.slots.preferences`（每次覆盖，只有最新一份） | ❌ → 在 `updateRentalState` 中写 `DEMAND_UPDATED` 事件 |
-| AI 成本与调用记录 | `AgentTrace`（含 providerId / costMicroCny） | ✅ AI 问数的调用也写进这里 |
+| AI 成本与调用记录 | `AgentTrace`（含 `providerId` / `costMicroCny`，内部按单模型重算，已支持 `qwen3.8-flash` 等版本计价） | ✅ AI 问数按同一 `requestId` 写 2 条明细（`report_ask_plan` / `report_ask_summary`） |
+| 权限与越权审计 | `AuditLog` + `assertProviderAccess`（**已原生支持 `roles: ["OWNER"]`**，见 `staff/route.ts`） | ✅ 直接复用；新增 `report.view` / `report.ask` 审计动作 |
+| AI 录房成本与速度（二期） | `RentalListingDraft`（`status` / `extractionMode` / `costMicroCny` / `extractMs`） | ✅ 现成数据源，一期不做 |
+| 通知送达与任务队列 | `NotifyLog`、`Job` | 运维观测；二期“每周经营简报”复用通知通道 |
 
 > [!NOTE]
 > 行为类报表（热度、需求）**只能从埋点上线那天开始统计**，没法补以前的曝光数据。需求分布可以选做一个一次性脚本，用 `Conversation.slots` 的当前快照补一个初始值。
@@ -96,13 +101,14 @@ model RentalEvent {
   id         String            @id @default(cuid())
   providerId String
   propertyId String?
-  userId     String
+  /// 事件主体键：有会话取 "u:<userId>"；无会话（如直开 /rental/listings）取脱敏哈希 "a:<hash>"，不落原始 IP
+  actorKey   String
   type       RentalEventType
   source     RentalEventSource
   surface    String            // chat | listings | lightbox | merchant
   /// 只放有限的枚举/数值字段，例如 {"bedrooms":2,"budgetBucket":"40-60","elevator":true}
   meta       Json              @default("{}")
-  /// 去重键：type:userId:propertyId:30 分钟时间桶；为空表示不去重
+  /// 去重键：type:actorKey:propertyId:30 分钟时间桶；为空表示不去重
   dedupKey   String?           @unique
   createdAt  DateTime          @default(now()) @db.Timestamptz(3)
 
@@ -132,7 +138,7 @@ model ReportAskLog {
 }
 ```
 
-**去重实现**：`dedupKey = PROPERTY_IMPRESSION:{userId}:{propertyId}:{floor(epoch/1800)}`，用 `createMany({ skipDuplicates: true })` 一次插入（底层是 `ON CONFLICT DO NOTHING`），**不需要额外查一次 QuotaCounter**。详情和对比事件也按 30 分钟去重；视频播放沿用已有的 2 小时去重，不再设置 `dedupKey`。
+**去重实现**：`dedupKey = PROPERTY_IMPRESSION:{actorKey}:{propertyId}:{floor(epoch/1800)}`，用 `createMany({ skipDuplicates: true })` 一次插入（底层是 `ON CONFLICT DO NOTHING`），**不需要额外查一次 QuotaCounter**。详情和对比事件也按 30 分钟去重；视频播放沿用已有的 2 小时去重（`vdedup:*`），不再设置 `dedupKey`。
 
 ---
 
@@ -140,17 +146,17 @@ model ReportAskLog {
 
 | 事件 | 埋点位置 | 写入内容 |
 |---|---|---|
-| `PROPERTY_IMPRESSION` | `discoverProperties`、`compareProperties` 工具返回结果后；房源库列表 API（`/api/rental/listings`） | 一次批量写入每套房的曝光，按 30 分钟去重 |
-| `PROPERTY_DETAIL` | `getPropertyDetail` 工具；打开图文浏览的接口（没有的话补一个轻量的 `POST /api/rental/properties/[id]/view`，只接受在架房源，并按用户和 IP 限流） | propertyId |
-| `PROPERTY_COMPARE` | `compareProperties` 工具 | 每套参与对比的房源各写一条 |
-| `VIDEO_PLAY` | `requestVideoPlay` 返回 `ok`、且是 2 小时内首次播放（`dedup.count === 1`） | propertyId，`meta.durationSec` |
+| `PROPERTY_IMPRESSION` | `discoverProperties`、`compareProperties` 工具返回结果后；**`summarizeSelectedComparison`（`compare_properties` 带 `summarize: true` 会绕过工具层）**；房源库列表 API（`/api/rental/listings`） | 一次批量写入每套房的曝光，按 30 分钟去重；`/listings` 读可选 `getSessionUser()`，**绝不调用 `getOrCreateUser()`**，无会话时用脱敏 `actorKey` |
+| `PROPERTY_DETAIL` | `getPropertyDetail` 工具；打开图文浏览的接口（补轻量的 `POST /api/rental/properties/[id]/view`，只接受在架房源，并按用户和 IP 限流） | `propertyId` |
+| `PROPERTY_COMPARE` | `compareProperties` 工具 + **`summarizeSelectedComparison`**（`fallback.ts` 中带 `summarize: true` 的直连分支） | 每套参与对比的房源各写一条 |
+| `VIDEO_PLAY` | `requestVideoPlay` 返回 `ok`、且是 2 小时内首次播放（`dedup.count === 1` 且未因配额超限回退） | `propertyId`，`meta.durationSec`；由路由传入经枚举校验的可选 `surface` / `source` 上下文 |
 | `DEMAND_UPDATED` | `updateRentalState`，**只在偏好确实变化时**写入 | `meta` 记录分档后的预算、几居、电梯、海景、买/租意向 |
 
 **写入原则**（和 `recordAgentTrace` 一样）：
 - **静默容错**：埋点失败只打 `console.warn`，绝不影响对话和下单。
-- **不阻塞响应**：使用 Next.js 16 的 `after()` 在响应发出后再写（实现前先按 AGENTS.md 读一遍 `node_modules/next/dist/docs/` 中 `after` 的说明并确认用法）。
-- **归属规则**：`providerId` 一律取**房源所属商户**；`source` 根据会话的 scopeKey 判断是私域还是聚合态。
-- **保留清理**：`cron/tick` 每天凌晨 3 点后执行一次（复用 `consumeQuota` 做每日门闩），每批删除 5,000 条 `createdAt < now() - 13 个月` 的记录。
+- **不阻塞响应**：`src/app/api/chat/route.ts` 已接入 Next.js 16 的 `after()`（经 `scheduleBackground` 传入 `handleChatTurn`）。在 `ToolRuntime` 或 `RentalCtx` 中补可选的 `scheduleBackground` 钩子，使工具与动作埋点也统一走 `after()`，同时保证单元测试可同步 await 或 stub。
+- **归属规则**：`providerId` 一律取**房源所属商户**；`source` 根据会话的 `scopeKey` 判断是私域还是聚合态。
+- **保留清理**：`cron/tick` 每天上海时间凌晨 3 点后执行一次（复用 `consumeQuota("analytics:purge:{yyyyMMdd}", 1, 25h)` 每日门闩，与 `plan-reminder.ts` / `video-reconcile.ts` 模式一致），每批删除 5,000 条 `createdAt < now() - 13 个月` 的记录。
 
 ---
 
@@ -160,7 +166,7 @@ model ReportAskLog {
 
 | 报表 | 主要指标（口径） | 维度 / 展示方式 | 数据来源 |
 |---|---|---|---|
-| **① 预约转化** | 发起数 = 区间内创建的订单数；确认率 = 进入 CONFIRMED / CHECKED_IN / COMPLETED 的订单 ÷ 发起数；完成率 = COMPLETED（或 STAY 已入住）÷ 发起数；平均确认时长 = 第一次变成 CONFIRMED 的时间 − 创建时间；拒绝、过期、取消原因 Top 5 | 按看房 / 短租、买 / 租分开看；漏斗图 + 原因排行 + 按周趋势 | `PropertyOrder` + `PropertyOrderEvent` |
+| **① 预约转化** | 发起数 = 区间内创建的订单数；确认率 = 进入 CONFIRMED / CHECKED_IN / COMPLETED 的订单 ÷ 发起数；完成率 = COMPLETED（或 STAY 已入住）÷ 发起数；平均确认时长 = 第一次变成 CONFIRMED 的时间 − 创建时间（**必须过滤 `fromStatus IS DISTINCT FROM toStatus`**，避免备注更新事件污染）；拒绝、过期、取消原因 Top 5 | 按看房 / 短租、买 / 租分开看；漏斗图 + 原因排行 + 按周趋势 | `PropertyOrder` + `PropertyOrderEvent` |
 | **② 房源热度榜** | 曝光、详情、对比、视频播放、预约数；**热度分** = 曝光×1 + 详情×3 + 对比×3 + 播放×5 + 预约×20（权重写成配置常量）；**冷门房源** = 在架满 7 天、近 14 天详情为 0、且曝光少于 5 | 排行表（可按任意一列排序）+ 冷门房源单独列出并给出建议（降价 / 补视频 / 下架） | `RentalEvent` + `PropertyOrder` |
 | **③ 带看与预约统计** | 实地看房和视频带看的数量与占比；带看时段热力图（星期 × 小时，按 `startAt`）；按周趋势 | 环形图、热力格、折线图 | `PropertyOrder(kind=VIEWING)` |
 | **④ 短租入住率与估算收入** | 入住率 = (有效订单间夜数 + 线下锁档间夜数) ÷ (在架套间数 × 区间天数)；估算收入 = Σ 有效订单的 `estPriceCents`，按落在区间内的间夜数折算 | 按房源 / 套间排行 + 按月趋势 | `PropertyOrder(kind=STAY)` + `RentalBlock` + `RentalUnit`（用 `generate_series` 和 `daterange` 计算重叠天数） |
@@ -171,12 +177,12 @@ model ReportAskLog {
 - **查询保护**：查询在事务中执行，先 `SET LOCAL statement_timeout = '5s'`；单张报表最多返回 500 行。
 - **缓存**：
   - 历史区间缓存 5 分钟，包含今天的区间缓存 60 秒；缓存键包含 `providerId + report + range`。
-  - 优先用 Next.js 16 的 `"use cache"` + `cacheLife` + `cacheTag(provider)`（实现前先查 docs 确认在路由处理函数里的用法）。如果不适用，就退回到一个每个实例独立、带 TTL 的 LRU 缓存。
+  - `next.config.ts` 已开启 `cacheComponents: true`；优先评估 Next.js 16 的 `"use cache"` + `cacheLife` + `cacheTag(provider)`（实现前查阅 `node_modules/next/dist/docs/app/getting-started/caching.md` 与 `next-request-in-use-cache.md`）。如果不适用，退回到进程内带 TTL 的 LRU 缓存。
 - **以后换成汇总表**：报表 API 只依赖 `ReportResult` 结构。当 `RentalEvent` 超过约 500 万行，或报表 p95 超过 800ms 时，在查询函数内部换成按天汇总表，API 和前端不用改。
 
 **API**：
 - `GET /api/rental/reports/[report]?providerId=&range=&from=&to=`，其中 `report ∈ conversion | heat | viewings | occupancy | demand`
-- 鉴权链：`getSessionUser` → `assertProviderAccess({ action: "report.view" })` 并**要求 OWNER 角色**（如果现有函数不支持，就补一个 `requireRole` 参数）→ `loadEntitlement` 检查 `reports` 开关 → 套餐 LAPSED 时返回只读，最多只能查到到期日之前的数据。
+- 鉴权链：`getSessionUser` → `assertProviderAccess({ roles: ["OWNER"], action: "report.view", ... })`（现有函数已原生支持 `roles` 参数，见 `staff/route.ts`）→ `loadEntitlement` 检查 `reports` 开关 → 套餐 LAPSED 时返回只读，最多只能查到到期日之前的数据；越权或查看报表写 `AuditLog`。
 
 ---
 
@@ -253,13 +259,15 @@ const querySpec = z.object({
 4. 只读事务 + 5 秒超时 + 最多 50 行。
 
 ### 6.4 回答不了、降级与 mock 模式
-- **回答不了的问题**：规划器返回 `unsupported`，或校验、编译失败 → 前端提示“这个问题暂时回答不了，可以试试：…”（从目录里挑 3 个相近的问法）→ 写入 `ReportAskLog(status=UNSUPPORTED)`，**作为二期 Text-to-SQL 的需求池**。这种情况**不扣用户的问数次数**。
+- **回答不了的问题**：规划器返回 `unsupported`，或校验、编译失败 → 前端提示“这个问题暂时回答不了，可以试试：…”（从目录里挑 3 个相近的问法）→ 写入 `ReportAskLog(status=UNSUPPORTED)`，**作为二期 Text-to-SQL 的需求池**。这种情况**调用 `refundQuota` 退回预扣的问数次数**。
+- **关闭深度思考**：规划（`main` / `qwen-plus`）和总结（`fast` / `qwen-turbo`）两次调用均必须显式传 `enable_thinking: false`（与 `runner.ts` 和 `compare-summary.ts` 保持一致），避免隐性推理 token 放大延迟和成本。
 - **总结的防幻觉**：结论里出现的数字必须能在 rows 中找到（允许四舍五入），否则改用模板「{指标}最高的是{维度值}（{数值}）」。
 - **mock 模式**（`LLM_MODE=mock` 或今天的 AI 用量已到上限）：按同义词和关键词规则解析出 QuerySpec（例如识别「上个月」「两居」「视频带看」），保证没有 API Key 时也能演示，测试结果也稳定。
 
 ### 6.5 额度与成本
-- 在 `plan.ts` 的 `PLAN_LIMITS` 中新增 `aiAskDay`：BASIC 0 / STANDARD 0 / TEAM 50；新增 `PLAN_FEATURES.reports`：BASIC false / STANDARD true / TEAM true。同步更新套餐用量条的文案。
-- 扣减用 `consumeQuota("ask:{yyyyMMdd}:{providerId}", aiAskDay)`，并计入 `AI_DAILY_GLOBAL_QUOTA`；成功的问数写 `AgentTrace`（含 costMicroCny），对账和现有统计口径保持一致。
+- 在 `plan.ts` 的 `PLAN_LIMITS` 中新增 `aiAskDay`：BASIC 0 / STANDARD 0 / TEAM 50；新增 `PLAN_FEATURES.reports`：BASIC false / STANDARD true / TEAM true。同步在 `MerchantOverview` 与 `MerchantPlanStrip.tsx` 中补齐 `aiAskUsedToday / aiAskLimitDay` 展示（统一 `TEAM` 名称为「团队进阶版」）。
+- 扣减用 `consumeQuota("ask:{yyyyMMdd}:{providerId}", aiAskDay)`，并计入 `AI_DAILY_GLOBAL_QUOTA`；若规划返回 `UNSUPPORTED` 或执行报错，使用 `refundQuota` 退回本次预扣次数。
+- **双 `AgentTrace` 记账**：由于 `recordAgentTrace()` 内部按单个 `model` + `usage` 重算 `costMicroCny`，AI 问数按同一 `requestId` 写入 2 条明细（`scopeKey: "report:ask"`，`toolCalls` 分别标为 `report_ask_plan` 和 `report_ask_summary`）；`ReportAskLog.costMicroCny` 记录两次调用的合计成本，确保对账与现有按模型统计口径一致。
 - 单次成本估算：规划约 1.5k tokens（qwen-plus）+ 总结约 0.8k tokens（qwen-turbo），**每次约 ¥0.005**；50 次/天封顶，每个商户每月不超过约 ¥8。
 
 ---
@@ -288,25 +296,27 @@ const querySpec = z.object({
 
 ---
 
-## 9. 开发迭代计划（约 15–17 人日）
+## 9. 开发迭代计划（约 16–18 人日）
+
+> 启动时机：等第一个 pilot 客户上线支持后再开始实际开发。
 
 ```mermaid
 flowchart LR
-  M0["M0 口径评审<br/>0.5d"] --> M1["M1 事件埋点<br/>2d"] --> M2["M2 报表后端<br/>3d"] --> M3["M3 报表前端<br/>3d"]
-  M1 --> M4["M4 语义层与编译器<br/>3d"] --> M5["M5 AI 问数接入与 UI<br/>3d"]
-  M3 --> M6["M6 压测验收上线<br/>1.5d"]
+  M0["M0 口径评审<br/>0.5d"] --> M1["M1 事件埋点<br/>2.5d"] --> M2["M2 报表后端<br/>3d"] --> M3["M3 报表前端<br/>3d"]
+  M1 --> M4["M4 语义层与编译器<br/>3.5d"] --> M5["M5 AI 问数接入与 UI<br/>3d"]
+  M3 --> M6["M6 压测验收上线<br/>2d"]
   M5 --> M6
 ```
 
 | 里程碑 | 交付物 | 验收标准 |
 |---|---|---|
-| **M0 口径评审** | 写出 `docs/REPORTS_METRICS.md` 指标字典（本文第 5、6.2 节的定稿版） | 你确认 5 张报表的公式、阈值和热度分权重 |
-| **M1 事件埋点**（**尽早上线**，越早开始积累数据越好） | 迁移 `RentalEvent`、`ReportAskLog`；`core/analytics/recordEvent`；5 个埋点；cron 保留清理；`plan.ts` 新增 `reports` 和 `aiAskDay` | 本地对话、浏览、播放后能看到正确去重的事件；埋点故障不影响主流程（有测试） |
-| **M2 报表后端** | 5 个查询函数 + `GET /api/rental/reports/[report]` + 权限与缓存 | 集成测试数值正确，跨商户隔离测试通过 |
-| **M3 报表前端** | 「报表」Tab + 6 个 SVG 图表组件 + 锁定态升级引导 | 微信 H5 真机首屏 < 1.5s；空数据、LAPSED、BASIC 三种状态展示正确 |
+| **M0 口径评审**（✅ 已产出文档） | [REPORTS_METRICS.md](file:///Users/stevenjiang2020/Projects/yintan-barber/docs/REPORTS_METRICS.md) 指标字典定稿版；统一 `TEAM` 为「团队进阶版」 | 你确认 5 张报表的公式、阈值和热度分权重 |
+| **M1 事件埋点**（**尽早上线**，越早开始积累数据越好） | 迁移 `RentalEvent`（含 `actorKey`）、`ReportAskLog`；`core/analytics/recordEvent`；5 个埋点（含 `summarizeSelectedComparison` 与无会话 `/listings`）；cron 保留清理；`plan.ts` 新增 `reports` 和 `aiAskDay` | 本地对话、浏览、AI 对比、播放后能看到正确去重的事件；埋点故障不影响主流程（有测试） |
+| **M2 报表后端** | 5 个查询函数（含 `fromStatus IS DISTINCT FROM toStatus` 过滤）+ `GET /api/rental/reports/[report]` + `roles: ["OWNER"]` 鉴权与缓存 + `AuditLog` | 集成测试数值正确，跨商户隔离和 `STAFF` 拦截测试通过 |
+| **M3 报表前端** | 「报表」Tab（`tabMap` 新增 `reports`）+ 6 个 SVG 图表组件 + 锁定态升级引导 + `MerchantPlanStrip` 联动 | 微信 H5 真机首屏 < 1.5s；空数据、LAPSED、BASIC、STANDARD 状态展示正确 |
 | **M4 语义层与编译器** | `catalog.ts`（与报表共用口径）、`querySpec`、编译器、mock 规则解析器 | 安全测试全部通过；mock 模式下评测集准确率 ≥ 70% |
-| **M5 AI 问数接入与 UI** | 规划和总结的 LLM 接入、额度扣减、日志、回答卡片、推荐追问 | 评测集达标；成本写入 AgentTrace；回答不了的问题能在 ReportAskLog 中查到 |
-| **M6 验收上线** | 压测、更新 `ARCHITECTURE.md` 和销售文档中的“即将上线”标注、给种子商户开通 | p95 达标；`npm test` 全部通过 |
+| **M5 AI 问数接入与 UI** | 规划和总结的 LLM 接入（`enable_thinking: false`）、额度预扣与退回、双 `AgentTrace` 记账、日志、回答卡片、推荐追问 | 评测集达标；成本与 `AgentTrace` 一致；回答不了的问题能在 `ReportAskLog` 中查到 |
+| **M6 验收上线** | 压测、更新 `ARCHITECTURE.md` 和销售文档中的“即将上线”标注、给种子商户开通 | p95 达标；`npm test`、`typecheck`、`lint` 全部通过 |
 
 ---
 
