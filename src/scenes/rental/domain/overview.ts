@@ -25,7 +25,7 @@ export type MerchantOverview = {
 };
 
 const PLAN_LABELS: Record<"BASIC" | "STANDARD" | "TEAM", string> = {
-  BASIC: "个人/夫妻版",
+  BASIC: "个人版",
   STANDARD: "门店标准版",
   TEAM: "团队进阶版",
 };

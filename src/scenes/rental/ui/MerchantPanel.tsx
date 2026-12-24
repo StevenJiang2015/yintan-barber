@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CalendarOff, CheckCircle2, Eye, Lock, Phone, Trash2 } from "lucide-react";
+import { BarChart3, CalendarOff, ChevronRight, CheckCircle2, Eye, Lock, Phone, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/components/api";
 import type {
   ManagedProviderSummary,
@@ -13,10 +13,11 @@ import type {
 import type { MerchantOverview } from "../domain/overview";
 import MerchantPlanStrip from "./MerchantPlanStrip";
 import MerchantPropertiesTab from "./MerchantPropertiesTab";
+import MerchantReportsTab from "./MerchantReportsTab";
 import MerchantStaffTab from "./MerchantStaffTab";
 import { RentalStatusPill } from "./OrderCards";
 
-export type MerchantTab = "orders" | "properties" | "blocks" | "staff";
+export type MerchantTab = "orders" | "properties" | "blocks" | "staff" | "reports";
 
 const REJECT_REASONS = [
   "该房源该日期已被预订",
@@ -66,7 +67,10 @@ export default function RentalMerchantPanel({
   initialTab?: MerchantTab;
   initialDraftId?: string | null;
 }) {
-  const [tab, setTab] = useState<MerchantTab>(initialTab);
+  const [tab, setTab] = useState<Exclude<MerchantTab, "reports">>(
+    initialTab === "reports" ? "orders" : initialTab,
+  );
+  const [showReports, setShowReports] = useState(initialTab === "reports");
   const [providers, setProviders] = useState<ManagedProviderSummary[]>([]);
   const [activeProviderId, setActiveProviderId] = useState<string>("");
   const [overview, setOverview] = useState<MerchantOverview | null>(null);
@@ -339,6 +343,9 @@ export default function RentalMerchantPanel({
   }
 
   const currentProvider = providers.find((p) => p.id === (tab === "orders" ? activeProviderId : scopedProviderId));
+  const scopedProvider = providers.find((p) => p.id === scopedProviderId);
+  const isOwner = scopedProvider?.role === "OWNER";
+  const reportsVisible = showReports && (isOwner || providers.length === 0);
   const fullPhone = order ? revealedPhones[order.id] : undefined;
 
   return (
@@ -401,8 +408,8 @@ export default function RentalMerchantPanel({
             </div>
           )}
 
-          {/* 4 Tab 导航：订单 / 房源 / 锁档 / 顾问 */}
-          {providers.length > 0 && (
+          {/* 4 Tab 导航：订单 / 房源 / 锁档 / 顾问（保持不变；经营报表由独立入口进入） */}
+          {providers.length > 0 && !reportsVisible && (
             <div className="mt-2.5 grid grid-cols-4 rounded-xl border border-gray-200/70 bg-[#FAF8F5] p-1">
               {(
                 [
@@ -425,11 +432,49 @@ export default function RentalMerchantPanel({
               ))}
             </div>
           )}
+
+          {providers.length > 0 && reportsVisible && (
+            <div className="mt-2.5 flex items-center justify-between rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                <BarChart3 className="h-3.5 w-3.5 text-teal-700" />
+                经营报表 · 示例预览
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowReports(false)}
+                className="cursor-pointer rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 shadow-2xs hover:bg-teal-100/70"
+              >
+                返回工作台
+              </button>
+            </div>
+          )}
         </header>
 
         {/* 顶部「套餐与用量条」（第 3 项：跨 Tab 常驻可见，点击展开详情） */}
         {providers.length > 0 && (
           <MerchantPlanStrip overview={scopedProviderId && overview?.providerId === scopedProviderId ? overview : null} />
+        )}
+
+        {/* 独立「经营报表」入口条（仅 OWNER 可见，避免挤占 4 Tab 导航） */}
+        {providers.length > 0 && isOwner && !reportsVisible && (
+          <div className="mx-4 mt-2">
+            <button
+              type="button"
+              onClick={() => setShowReports(true)}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-teal-200/80 bg-white px-3 py-2 text-left text-xs shadow-2xs transition hover:border-teal-300 hover:bg-teal-50/50"
+            >
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                </span>
+                <span className="truncate font-bold text-gray-900">经营报表</span>
+                <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-amber-200/80">
+                  示例预览 · 即将上线
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-teal-700" />
+            </button>
+          </div>
         )}
 
         {msg && (
@@ -444,8 +489,16 @@ export default function RentalMerchantPanel({
           </div>
         )}
 
+        {/* 独立视图：经营报表与 AI 问数（纯前端示例预览） */}
+        {reportsVisible && (
+          <MerchantReportsTab
+            key={`${scopedProviderId || "default"}:${overview?.providerId === scopedProviderId ? overview.plan : "init"}`}
+            defaultPlan={overview?.providerId === scopedProviderId ? overview.plan : "STANDARD"}
+          />
+        )}
+
         {/* Tab 1: 订单审批 */}
-        {tab === "orders" && (
+        {!reportsVisible && tab === "orders" && (
           <>
             {order && (
               <section className="m-4 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm">
@@ -656,7 +709,7 @@ export default function RentalMerchantPanel({
         )}
 
         {/* Tab 2: 房源与 AI 录房 */}
-        {tab === "properties" && scopedProviderId && (
+        {!reportsVisible && tab === "properties" && scopedProviderId && (
           <MerchantPropertiesTab
             key={scopedProviderId}
             providerId={scopedProviderId}
@@ -666,7 +719,7 @@ export default function RentalMerchantPanel({
         )}
 
         {/* Tab 3: 线下锁档 */}
-        {tab === "blocks" && (
+        {!reportsVisible && tab === "blocks" && (
           <section className="m-4 space-y-4">
             <form
               onSubmit={createBlock}
@@ -806,7 +859,7 @@ export default function RentalMerchantPanel({
         )}
 
         {/* Tab 4: 带看顾问管理 */}
-        {tab === "staff" && scopedProviderId && (
+        {!reportsVisible && tab === "staff" && scopedProviderId && (
           <MerchantStaffTab
             key={scopedProviderId}
             providerId={scopedProviderId}
