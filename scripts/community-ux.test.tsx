@@ -18,7 +18,8 @@ import { buildRentalPromptParts } from "../src/scenes/rental/prompt";
 import { signRentalBind, verifyRentalBind } from "../src/scenes/rental/domain/tokens";
 import { getPropertyDetailById, queryRentalListings } from "../src/scenes/rental/domain/discovery";
 import { parseGeoBundle } from "../src/scenes/rental/domain/geo-sync";
-import { canNavigateOrder, orderFullInclude, toRentalOrderView } from "../src/scenes/rental/domain/order";
+import { buildHandledOrdersWhere, canNavigateOrder, orderFullInclude, toRentalOrderView } from "../src/scenes/rental/domain/order";
+import { transitionPropertyOrder } from "../src/scenes/rental/workflow";
 import { RentalOrderStatusCard } from "../src/scenes/rental/ui/OrderCards";
 import { PropertyDetailCard } from "../src/scenes/rental/ui/PropertyCards";
 
@@ -560,4 +561,122 @@ test("signRentalBind / verifyRentalBind: 支持可选 staffId 专属绑定令牌
   assert.equal(boundPayload.providerId, "p-demo");
   assert.equal(boundPayload.role, "STAFF");
   assert.equal(boundPayload.staffId, "staff-123");
+});
+
+test("订单操作人隔离: STAFF 仅看自己处理的 active/history，OWNER 看全店，首次接单不被后续覆盖", async () => {
+  const tag = `thandle-${Date.now()}`;
+  const providerId = `${tag}-p`;
+  const propertyId = `${tag}-prop`;
+
+  try {
+    await db.provider.create({
+      data: { id: providerId, sceneId: "rental", cityId: "yintan", name: "测试隔离店", status: "ACTIVE" },
+    });
+    const [uOwner, uA, uB, customer] = await Promise.all([
+      db.user.create({ data: { nickname: `${tag}-owner` } }),
+      db.user.create({ data: { nickname: `${tag}-staffA` } }),
+      db.user.create({ data: { nickname: `${tag}-staffB` } }),
+      db.user.create({ data: { nickname: `${tag}-cust` } }),
+    ]);
+    const [mOwner, mA, mB] = await Promise.all([
+      db.providerMember.create({ data: { providerId, userId: uOwner.id, role: "OWNER", active: true } }),
+      db.providerMember.create({ data: { providerId, userId: uA.id, role: "STAFF", active: true } }),
+      db.providerMember.create({ data: { providerId, userId: uB.id, role: "STAFF", active: true } }),
+    ]);
+    await db.property.create({
+      data: {
+        id: propertyId,
+        providerId,
+        cityId: "yintan",
+        districtId: "dist-yintan-west",
+        communityId: "comm-haijing-huayuan",
+        title: "隔离测试房",
+        layout: "2室1厅",
+        bedrooms: 2,
+        areaSqm: 70,
+        description: "desc",
+        coverPosterKey: "x.jpg",
+        saleEnabled: true,
+        active: true,
+      },
+    });
+
+    const futureStart = new Date(Date.now() + 2 * 86400_000);
+    const futureEnd = new Date(futureStart.getTime() + 45 * 60_000);
+    const o1 = await db.propertyOrder.create({
+      data: {
+        orderNo: `${tag}1`.slice(-12),
+        kind: "VIEWING",
+        intent: "SALE",
+        status: "PENDING",
+        userId: customer.id,
+        providerId,
+        propertyId,
+        startAt: futureStart,
+        endAt: futureEnd,
+        idempotencyKey: `${tag}-1`,
+      },
+    });
+    const o2 = await db.propertyOrder.create({
+      data: {
+        orderNo: `${tag}2`.slice(-12),
+        kind: "VIEWING",
+        intent: "SALE",
+        status: "PENDING",
+        userId: customer.id,
+        providerId,
+        propertyId,
+        startAt: new Date(futureStart.getTime() + 3600_000),
+        endAt: new Date(futureEnd.getTime() + 3600_000),
+        idempotencyKey: `${tag}-2`,
+      },
+    });
+
+    // STAFF A 确认 o1，STAFF B 婉拒 o2
+    await transitionPropertyOrder({
+      orderId: o1.id,
+      action: "confirm",
+      actor: "merchant",
+      opts: { handledByMemberId: mA.id },
+    });
+    await transitionPropertyOrder({
+      orderId: o2.id,
+      action: "reject",
+      actor: "merchant",
+      opts: { rejectReason: "暂不可看", handledByMemberId: mB.id },
+    });
+    // OWNER 后续代办完成 o1，不应覆盖原跟进人 mA.id
+    await transitionPropertyOrder({
+      orderId: o1.id,
+      action: "complete",
+      actor: "merchant",
+      opts: { handledByMemberId: mOwner.id },
+    });
+
+    const [aSeen, bSeen, ownerSeen] = await Promise.all([
+      db.propertyOrder.findMany({ where: buildHandledOrdersWhere([mA]), select: { id: true, handledByMemberId: true } }),
+      db.propertyOrder.findMany({ where: buildHandledOrdersWhere([mB]), select: { id: true } }),
+      db.propertyOrder.findMany({ where: buildHandledOrdersWhere([mOwner]), select: { id: true } }),
+    ]);
+
+    assert.deepEqual(aSeen.map((x) => x.id), [o1.id]);
+    assert.equal(aSeen[0].handledByMemberId, mA.id);
+    assert.deepEqual(bSeen.map((x) => x.id), [o2.id]);
+    assert.equal(ownerSeen.length, 2);
+
+    const userIds = [uOwner.id, uA.id, uB.id, customer.id];
+    const convs = await db.conversation.findMany({ where: { userId: { in: userIds } }, select: { id: true } });
+    if (convs.length) {
+      await db.message.deleteMany({ where: { conversationId: { in: convs.map((c) => c.id) } } });
+      await db.conversation.deleteMany({ where: { id: { in: convs.map((c) => c.id) } } });
+    }
+    await db.job.deleteMany({ where: { payload: { path: ["orderId"], equals: o1.id } } });
+    await db.job.deleteMany({ where: { payload: { path: ["orderId"], equals: o2.id } } });
+    await db.propertyOrder.deleteMany({ where: { providerId } });
+    await db.property.deleteMany({ where: { providerId } });
+    await db.providerMember.deleteMany({ where: { providerId } });
+    await db.user.deleteMany({ where: { id: { in: userIds } } });
+  } finally {
+    await db.provider.deleteMany({ where: { id: providerId } });
+  }
 });

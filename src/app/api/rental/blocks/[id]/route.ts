@@ -13,12 +13,12 @@ export const DELETE = handle(async (req: Request, context: { params: Promise<{ i
 
   const existing = await db.rentalBlock.findUnique({
     where: { id },
-    select: { id: true, providerId: true },
+    select: { id: true, providerId: true, createdByMemberId: true },
   });
   if (!existing) throw fail(404, "not_found", "未找到该锁档记录");
 
   const ip = clientIp(req);
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: existing.providerId,
     userId: user.id,
     targetType: "RentalBlock",
@@ -26,6 +26,9 @@ export const DELETE = handle(async (req: Request, context: { params: Promise<{ i
     action: "block.manual_release",
     ip,
   });
+  if (access.role === "STAFF" && existing.createdByMemberId !== access.id) {
+    throw fail(403, "forbidden", "仅可释放自己创建的锁档记录");
+  }
 
   const deleted = await deleteRentalBlock(existing.providerId, existing.id);
 

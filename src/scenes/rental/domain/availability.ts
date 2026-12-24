@@ -205,6 +205,7 @@ export async function createRentalBlock(params: {
   startDate: string;
   endDate: string;
   reason?: string;
+  createdByMemberId?: string;
 }) {
   if (diffIsoDays(params.startDate, params.endDate) <= 0) {
     throw fail(400, "bad_dates", "结束日期必须晚于开始日期");
@@ -259,13 +260,17 @@ export async function createRentalBlock(params: {
         startDate: startDt,
         endDate: endDt,
         reason: params.reason?.trim() || "线下占档",
+        ...(params.createdByMemberId ? { createdByMemberId: params.createdByMemberId } : {}),
       },
     });
   });
 }
 
-/** 列出指定商户可租物理套间与当前/未来线下锁档（endDate >= 今天） */
-export async function listRentalBlocks(providerId: string): Promise<{
+/** 列出指定商户可租物理套间（全店可选）与当前/未来线下锁档（可选按 createdByMemberId 隔离） */
+export async function listRentalBlocks(
+  providerId: string,
+  opts: { createdByMemberId?: string } = {},
+): Promise<{
   units: RentalUnitOption[];
   blocks: RentalBlockView[];
 }> {
@@ -281,7 +286,11 @@ export async function listRentalBlocks(providerId: string): Promise<{
       orderBy: [{ property: { sort: "asc" } }, { id: "asc" }],
     }),
     db.rentalBlock.findMany({
-      where: { providerId, endDate: { gte: todayDt } },
+      where: {
+        providerId,
+        endDate: { gte: todayDt },
+        ...(opts.createdByMemberId ? { createdByMemberId: opts.createdByMemberId } : {}),
+      },
       include: {
         unit: {
           select: {

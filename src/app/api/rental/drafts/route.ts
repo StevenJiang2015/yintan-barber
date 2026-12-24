@@ -48,7 +48,7 @@ export const GET = handle(async (req: NextRequest) => {
   const providerId = req.nextUrl.searchParams.get("providerId")?.trim();
   if (!providerId) throw fail(400, "bad_request", "缺少 providerId");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId,
     userId: user.id,
     targetType: "Provider",
@@ -72,7 +72,11 @@ export const GET = handle(async (req: NextRequest) => {
   }
 
   const rows = await db.rentalListingDraft.findMany({
-    where: { providerId, status: { in: statuses } },
+    where: {
+      providerId,
+      status: { in: statuses },
+      ...(access.role === "STAFF" ? { createdByUserId: user.id } : {}),
+    },
     orderBy: { createdAt: "desc" },
     take: 40,
   });

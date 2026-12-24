@@ -34,6 +34,7 @@ export async function publishListingDraft(opts: {
   draftId: string;
   providerId: string;
   userId: string;
+  memberId?: string;
   overrides?: Partial<RentalDraftPayload>;
   ip?: string | null;
   embedder?: RentalEmbedder;
@@ -196,6 +197,23 @@ export async function publishListingDraft(opts: {
       }
 
       await upsertRentalBundleTx(tx, parsedBundle.data);
+
+      const creatorMember = await tx.providerMember.findUnique({
+        where: {
+          providerId_userId: {
+            providerId: draft.providerId,
+            userId: draft.createdByUserId,
+          },
+        },
+        select: { id: true },
+      });
+      const ownerMemberId = creatorMember?.id ?? opts.memberId ?? null;
+      if (ownerMemberId) {
+        await tx.property.update({
+          where: { id: propertyId },
+          data: { createdByMemberId: ownerMemberId },
+        });
+      }
 
       await tx.rentalListingDraft.update({
         where: { id: draft.id },

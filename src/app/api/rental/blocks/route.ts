@@ -22,7 +22,7 @@ export const GET = handle(async (req: NextRequest) => {
   const providerId = req.nextUrl.searchParams.get("providerId")?.trim();
   if (!providerId) throw fail(400, "bad_request", "缺少 providerId 参数");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId,
     userId: user.id,
     targetType: "Provider",
@@ -31,7 +31,10 @@ export const GET = handle(async (req: NextRequest) => {
     ip: clientIp(req),
   });
 
-  const data = await listRentalBlocks(providerId);
+  const data = await listRentalBlocks(
+    providerId,
+    access.role === "STAFF" ? { createdByMemberId: access.id } : undefined,
+  );
   return NextResponse.json(data);
 });
 
@@ -43,7 +46,7 @@ export const POST = handle(async (req: Request) => {
   const input = await parseBody(req, createBlockSchema);
   const ip = clientIp(req);
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: input.providerId,
     userId: user.id,
     targetType: "RentalUnit",
@@ -58,6 +61,7 @@ export const POST = handle(async (req: Request) => {
     startDate: input.startDate,
     endDate: input.endDate,
     reason: input.reason,
+    createdByMemberId: access.id,
   });
 
   const block = {

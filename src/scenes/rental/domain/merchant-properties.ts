@@ -38,9 +38,15 @@ export const quickUpdatePropertySchema = z.object({
 
 export type QuickUpdatePropertyInput = z.infer<typeof quickUpdatePropertySchema>;
 
-export async function listMerchantProperties(providerId: string): Promise<MerchantPropertyItem[]> {
+export async function listMerchantProperties(
+  providerId: string,
+  opts: { createdByMemberId?: string } = {},
+): Promise<MerchantPropertyItem[]> {
   const rows = await db.property.findMany({
-    where: { providerId },
+    where: {
+      providerId,
+      ...(opts.createdByMemberId ? { createdByMemberId: opts.createdByMemberId } : {}),
+    },
     orderBy: [{ active: "desc" }, { updatedAt: "desc" }],
     select: {
       id: true,

@@ -25,18 +25,19 @@ export const POST = handle(async (req: Request, context: { params: Promise<{ id:
 
   const order = await db.propertyOrder.findUnique({
     where: { id },
-    select: { id: true, userId: true, providerId: true },
+    select: { id: true, userId: true, providerId: true, status: true, handledByMemberId: true },
   });
   if (!order) throw fail(404, "not_found", "意向单不存在");
 
   let actor: "user" | "merchant";
+  let handledByMemberId: string | undefined;
   if (input.action === "cancel" && order.userId === user.id && !input.token) {
     actor = "user";
   } else {
     const sig = await verifyRentalMerchantLink(input.token);
     const sigOk = Boolean(sig && sig.oid === order.id && sig.providerId === order.providerId);
     if (!(env().demo && sigOk)) {
-      await assertProviderAccess({
+      const access = await assertProviderAccess({
         providerId: order.providerId,
         userId: user.id,
         targetType: "PropertyOrder",
@@ -44,6 +45,16 @@ export const POST = handle(async (req: Request, context: { params: Promise<{ id:
         action: `order.${input.action}`,
         ip: clientIp(req),
       });
+      // 非待确认单若已由其他顾问接手，STAFF 无权越权操作（OWNER 仍可代办）
+      if (
+        access.role === "STAFF" &&
+        order.status !== "PENDING" &&
+        order.handledByMemberId &&
+        order.handledByMemberId !== access.id
+      ) {
+        throw fail(403, "forbidden", "该订单由其他顾问跟进，无权操作");
+      }
+      handledByMemberId = access.id;
     }
     actor = "merchant";
   }
@@ -52,7 +63,7 @@ export const POST = handle(async (req: Request, context: { params: Promise<{ id:
     orderId: order.id,
     action: input.action,
     actor,
-    opts: { rejectReason: input.rejectReason, note: input.note },
+    opts: { rejectReason: input.rejectReason, note: input.note, handledByMemberId },
   });
 
   after(() => runDueJobs());

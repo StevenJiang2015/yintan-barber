@@ -34,6 +34,22 @@ export const RENTAL_ORDER_STATUS_TEXT: Record<RentalOrderStatus, string> = {
   CANCELLED: "已取消",
 };
 
+/**
+ * 纯函数：构造「已确认 / 已取消 / 历史」订单的成员可见性过滤条件。
+ * - OWNER 查看所属商户全部订单；
+ * - STAFF 仅查看自己首次接单/处理的订单（handledByMemberId = member.id）。
+ * （待确认 PENDING 订单不经此过滤，全店所有成员均可查看与接单。）
+ */
+export function buildHandledOrdersWhere(
+  memberships: readonly { id: string; providerId: string; role: "OWNER" | "STAFF" }[],
+): Prisma.PropertyOrderWhereInput {
+  return {
+    OR: memberships.map((m) =>
+      m.role === "OWNER" ? { providerId: m.providerId } : { providerId: m.providerId, handledByMemberId: m.id },
+    ),
+  };
+}
+
 export const orderFullInclude = {
   user: { select: { phone: true, nickname: true } },
   property: {

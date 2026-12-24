@@ -543,6 +543,8 @@ model Property {
   rentConfig              Json?
   active                  Boolean         @default(true)
   sort                    Int             @default(0)
+  /// 首次发布该房源的商户成员 ID（ProviderMember.id）；STAFF 仅可见/可改自己发布的房源，OWNER 看全店
+  createdByMemberId       String?
   createdAt               DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime        @updatedAt @db.Timestamptz(3)
   media                   PropertyMedia[]
@@ -551,6 +553,7 @@ model Property {
 
   @@index([cityId, active, saleEnabled, rentEnabled])
   @@index([providerId, active])
+  @@index([providerId, createdByMemberId, active])
   @@index([communityId])
   @@index([hasVideo])
 }
@@ -604,11 +607,14 @@ model RentalBlock {
   unit       RentalUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
   startDate  DateTime   @db.Date
   endDate    DateTime   @db.Date
-  reason     String     @default("线下占档")
-  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
+  reason            String     @default("线下占档")
+  /// 创建该锁档的商户成员 ID（ProviderMember.id）；STAFF 仅可见/可释放自己创建的锁档，OWNER 看全店
+  createdByMemberId String?
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
 
   @@index([unitId, startDate, endDate])
   @@index([providerId])
+  @@index([providerId, createdByMemberId])
 }
 
 /// 统一看房/按天租房意向单（数据库层附带 property_viewing_no_overlap 与 property_stay_no_overlap 双 GIST 排他约束）
@@ -641,12 +647,15 @@ model PropertyOrder {
   rejectReason     String?
   idempotencyKey   String               @unique
   /// 记录发起时的作用域键（私域或聚合态），状态变更事件精准回写原会话
-  scopeKey         String               @default("default")
-  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
-  events           PropertyOrderEvent[]
+  scopeKey          String               @default("default")
+  /// 首次接单/处理的商户成员 ID（ProviderMember.id）；STAFF 的进行中/历史订单据此隔离，OWNER 看全店
+  handledByMemberId String?
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  events            PropertyOrderEvent[]
 
   @@index([providerId, status, createdAt])
+  @@index([providerId, handledByMemberId, status])
   @@index([userId, status])
   @@index([unitId, checkIn, checkOut])
   @@index([staffId, startAt])

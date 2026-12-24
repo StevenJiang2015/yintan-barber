@@ -12,7 +12,7 @@ export const GET = handle(async (req: NextRequest) => {
   const providerId = req.nextUrl.searchParams.get("providerId")?.trim();
   if (!providerId) throw fail(400, "bad_request", "缺少 providerId");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId,
     userId: user.id,
     targetType: "Provider",
@@ -21,6 +21,9 @@ export const GET = handle(async (req: NextRequest) => {
     ip: clientIp(req),
   });
 
-  const properties = await listMerchantProperties(providerId);
+  const properties = await listMerchantProperties(
+    providerId,
+    access.role === "STAFF" ? { createdByMemberId: access.id } : undefined,
+  );
   return NextResponse.json({ properties });
 });

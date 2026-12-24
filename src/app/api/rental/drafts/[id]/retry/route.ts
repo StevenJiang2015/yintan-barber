@@ -20,7 +20,7 @@ export const POST = handle(async (req: NextRequest, context: { params: Promise<{
   const draft = await db.rentalListingDraft.findUnique({ where: { id } });
   if (!draft) throw fail(404, "not_found", "草稿不存在");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: draft.providerId,
     userId: user.id,
     targetType: "RentalListingDraft",
@@ -28,6 +28,9 @@ export const POST = handle(async (req: NextRequest, context: { params: Promise<{
     action: "draft.retry",
     ip: clientIp(req),
   });
+  if (access.role === "STAFF" && draft.createdByUserId !== user.id) {
+    throw fail(403, "forbidden", "仅可重试自己创建的录房草稿");
+  }
 
   if (draft.status !== "FAILED" && draft.status !== "READY") {
     throw fail(409, "invalid_state", "当前草稿状态不支持重试");

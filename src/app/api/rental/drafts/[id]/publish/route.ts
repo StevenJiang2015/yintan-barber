@@ -19,12 +19,12 @@ export const POST = handle(async (req: NextRequest, context: { params: Promise<{
   const { id } = await context.params;
   const draft = await db.rentalListingDraft.findUnique({
     where: { id },
-    select: { id: true, providerId: true },
+    select: { id: true, providerId: true, createdByUserId: true },
   });
   if (!draft) throw fail(404, "not_found", "草稿不存在");
 
   const ip = clientIp(req);
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: draft.providerId,
     userId: user.id,
     targetType: "RentalListingDraft",
@@ -32,12 +32,16 @@ export const POST = handle(async (req: NextRequest, context: { params: Promise<{
     action: "draft.publish",
     ip,
   });
+  if (access.role === "STAFF" && draft.createdByUserId !== user.id) {
+    throw fail(403, "forbidden", "仅可发布自己创建的录房草稿");
+  }
 
   const body = await parseBody(req, publishSchema);
   const result = await publishListingDraft({
     draftId: draft.id,
     providerId: draft.providerId,
     userId: user.id,
+    memberId: access.id,
     overrides: body.draftPayload as Partial<RentalDraftPayload> | undefined,
     ip,
   });

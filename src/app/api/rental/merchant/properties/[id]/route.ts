@@ -14,11 +14,14 @@ export const PATCH = handle(async (req: NextRequest, context: { params: Promise<
   if (!user) throw fail(401, "no_session", "请先刷新页面建立会话");
 
   const { id } = await context.params;
-  const existing = await db.property.findUnique({ where: { id }, select: { id: true, providerId: true } });
+  const existing = await db.property.findUnique({
+    where: { id },
+    select: { id: true, providerId: true, createdByMemberId: true },
+  });
   if (!existing) throw fail(404, "not_found", "房源不存在");
 
   const ip = clientIp(req);
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: existing.providerId,
     userId: user.id,
     targetType: "Property",
@@ -26,6 +29,9 @@ export const PATCH = handle(async (req: NextRequest, context: { params: Promise<
     action: "property.quick_update",
     ip,
   });
+  if (access.role === "STAFF" && existing.createdByMemberId !== access.id) {
+    throw fail(403, "forbidden", "仅可修改自己发布的房源");
+  }
 
   const patch = await parseBody(req, quickUpdatePropertySchema);
   const property = await quickUpdateMerchantProperty({

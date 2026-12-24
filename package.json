@@ -38,7 +38,8 @@
     "test:multicity": "tsx --test scripts/multi-city.test.ts",
     "test:community": "tsx --test scripts/community-ux.test.tsx",
     "test:reports-ui": "tsx --test scripts/reports-ui.test.tsx",
-    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn && npm run test:ingest && npm run test:multicity && npm run test:community && npm run test:reports-ui",
+    "test:staff-isolation": "tsx --test scripts/staff-isolation.test.ts",
+    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn && npm run test:ingest && npm run test:multicity && npm run test:community && npm run test:reports-ui && npm run test:staff-isolation",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

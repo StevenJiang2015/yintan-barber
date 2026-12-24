@@ -25,7 +25,7 @@ export const GET = handle(async (req: NextRequest, context: { params: Promise<{ 
   const draft = await db.rentalListingDraft.findUnique({ where: { id } });
   if (!draft) throw fail(404, "not_found", "草稿不存在");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: draft.providerId,
     userId: user.id,
     targetType: "RentalListingDraft",
@@ -33,6 +33,9 @@ export const GET = handle(async (req: NextRequest, context: { params: Promise<{ 
     action: "draft.read",
     ip: clientIp(req),
   });
+  if (access.role === "STAFF" && draft.createdByUserId !== user.id) {
+    throw fail(403, "forbidden", "仅可查看自己创建的录房草稿");
+  }
 
   const communityRows = await db.community.findMany({
     where: { cityId: draft.cityId },
@@ -85,7 +88,7 @@ export const PATCH = handle(async (req: NextRequest, context: { params: Promise<
   const draft = await db.rentalListingDraft.findUnique({ where: { id } });
   if (!draft) throw fail(404, "not_found", "草稿不存在");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: draft.providerId,
     userId: user.id,
     targetType: "RentalListingDraft",
@@ -93,6 +96,9 @@ export const PATCH = handle(async (req: NextRequest, context: { params: Promise<
     action: "draft.update",
     ip: clientIp(req),
   });
+  if (access.role === "STAFF" && draft.createdByUserId !== user.id) {
+    throw fail(403, "forbidden", "仅可编辑自己创建的录房草稿");
+  }
 
   if (draft.status !== "READY" && draft.status !== "FAILED") {
     throw fail(409, "invalid_state", "当前草稿状态不支持编辑");
@@ -142,10 +148,13 @@ export const DELETE = handle(async (req: NextRequest, context: { params: Promise
   if (!user) throw fail(401, "no_session", "请先刷新页面建立会话");
 
   const { id } = await context.params;
-  const draft = await db.rentalListingDraft.findUnique({ where: { id }, select: { id: true, providerId: true, status: true } });
+  const draft = await db.rentalListingDraft.findUnique({
+    where: { id },
+    select: { id: true, providerId: true, status: true, createdByUserId: true },
+  });
   if (!draft) throw fail(404, "not_found", "草稿不存在");
 
-  await assertProviderAccess({
+  const access = await assertProviderAccess({
     providerId: draft.providerId,
     userId: user.id,
     targetType: "RentalListingDraft",
@@ -153,6 +162,9 @@ export const DELETE = handle(async (req: NextRequest, context: { params: Promise
     action: "draft.discard",
     ip: clientIp(req),
   });
+  if (access.role === "STAFF" && draft.createdByUserId !== user.id) {
+    throw fail(403, "forbidden", "仅可废弃自己创建的录房草稿");
+  }
 
   if (draft.status === "PUBLISHED") {
     throw fail(409, "invalid_state", "已上架草稿不可废弃，请在「我的房源」中下架");

@@ -142,5 +142,5 @@ flowchart LR
 - [ ] 落地报表 **M1 事件埋点**（`RentalEvent` + cron 清理），启动真实行为数据积累
 - [ ] 隔离 `scripts/phase0.test.ts` 与 `scripts/phase2.test.ts` 对本地 `.env` 的耦合，确保真配置下 `npm test` 全绿
 - [ ] 沉淀「2 分钟开店清单」与标准代导边界（≤10 条视频，30 分钟内完成交付）
-- [ ] 顾问订单可见性规则收口（已确认需求）：待确认订单（`PENDING`）本店所有 `OWNER` / `STAFF` 均可查看并确认；**已确认 / 已取消 / 历史订单**需按操作人隔离（`STAFF` 仅看自己操作的单，`OWNER` 看全店；待为 `PropertyOrder` 补可空 `handledByMemberId` 并在 `orders/route.ts` 过滤）
+- [x] 顾问订单可见性规则收口（已确认需求）：待确认订单（`PENDING`）本店所有 `OWNER` / `STAFF` 均可查看并确认；**已确认 / 已取消 / 历史订单**按操作人隔离（`STAFF` 仅看自己操作的单，`OWNER` 看全店；已新增 `PropertyOrder.handledByMemberId` 并在 `orders/route.ts` 过滤）
 

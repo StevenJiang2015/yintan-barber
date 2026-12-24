@@ -14,6 +14,8 @@ export type RentalTransitionOpts = {
   note?: string;
   rejectReason?: string;
   actor?: Actor;
+  /** 商户操作时传入当前成员 ProviderMember.id；仅在首次接单/处理时落库，避免后续店长代办覆盖原跟进人 */
+  handledByMemberId?: string;
 };
 
 const rentalWorkflowSpec: WorkflowSpec<
@@ -143,11 +145,13 @@ export async function transitionPropertyOrder(params: {
       return tx.propertyOrder.findUnique({ where: { id: params.orderId }, include: orderFullInclude });
     },
     async persist(tx, from, to, current, opts) {
+      const claimHandler = params.actor === "merchant" && Boolean(opts.handledByMemberId) && !current.handledByMemberId;
       const next = await tx.propertyOrder.update({
         where: { id: current.id },
         data: {
           status: to,
           ...(params.action === "reject" && opts.rejectReason ? { rejectReason: opts.rejectReason } : {}),
+          ...(claimHandler ? { handledByMemberId: opts.handledByMemberId } : {}),
         },
         include: orderFullInclude,
       });
