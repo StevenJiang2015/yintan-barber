@@ -503,6 +503,7 @@ model ViewingStaff {
   /// 按星期（0=周日）索引的带看时间：[["09:00","18:00"], ...]
   openHours  Json
   active     Boolean         @default(true)
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
   orders     PropertyOrder[]
 
   @@index([providerId, active])

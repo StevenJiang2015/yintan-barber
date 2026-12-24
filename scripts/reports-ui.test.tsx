@@ -3,6 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MerchantReportsTab from "../src/scenes/rental/ui/MerchantReportsTab";
+import { haircutClientConfig } from "../src/scenes/haircut/ui/client";
+import { rentalClientConfig } from "../src/scenes/rental/ui/client";
 import {
   AI_ASK_DEMOS,
   PREVIEW_PLAN_META,
@@ -48,4 +50,31 @@ test("MerchantReportsTab SSR: 三档状态正确且不显示任何价格", () =>
   assert.ok(!teamHtml.includes("升级解锁基础经营报表"));
   assert.ok(!teamHtml.includes("升级至「团队进阶版」即可用中文提问随时查数"));
   assert.ok(teamHtml.includes(AI_ASK_DEMOS[0].question));
+});
+
+test("Composer 默认水印按场景与是否带商户区分", () => {
+  assert.equal(
+    rentalClientConfig.getPlaceholder?.({
+      city: { id: "yintan", name: "乳山银滩" },
+      scopeProvider: null,
+      featured: [],
+      totalProperties: 0,
+      activeOrder: null,
+    }),
+    "",
+  );
+  assert.equal(
+    rentalClientConfig.getPlaceholder?.({
+      city: { id: "yintan", name: "乳山银滩" },
+      scopeProvider: { id: "provider-1", name: "阳光置业" },
+      featured: [],
+      totalProperties: 1,
+      activeOrder: null,
+    }),
+    "输入“商家名”，“商家电话”和“房产顾问”",
+  );
+  assert.equal(
+    haircutClientConfig.getPlaceholder?.({} as never),
+    "输入“剪发”“地址”或“营业时间”...",
+  );
 });

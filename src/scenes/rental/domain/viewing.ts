@@ -118,7 +118,7 @@ export async function hasActiveTenantOnDate(propertyId: string, isoDate: string)
 export async function getDefaultViewingStaff(providerId: string) {
   const existing = await db.viewingStaff.findFirst({
     where: { providerId, active: true },
-    orderBy: { id: "asc" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   if (existing) return existing;
   return db.viewingStaff.create({

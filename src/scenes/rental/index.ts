@@ -134,13 +134,22 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
           select: { id: true, name: true, cityId: true, phone: true },
         })
       : null;
-    const { cityId, cityRow: city } = await resolveEffectiveRentalCity(resolved, provider);
+    const [{ cityId, cityRow: city }, activeStaff] = await Promise.all([
+      resolveEffectiveRentalCity(resolved, provider),
+      provider
+        ? db.viewingStaff.findMany({
+            where: { providerId: provider.id, active: true },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { name: true },
+          })
+        : Promise.resolve([]),
+    ]);
     return {
       user,
       scope: resolved,
       cityId: city?.id ?? cityId,
       cityName: city?.name ?? cityId,
-      provider,
+      provider: provider ? { ...provider, activeStaffNames: activeStaff.map((s) => s.name) } : null,
       slots,
     };
   },

@@ -203,21 +203,28 @@ export default function MerchantStaffTab({
     }
   }
 
-  async function handleGenerateInvite() {
+  async function handleGenerateInvite(staff?: Pick<ViewingStaffView, "id" | "name">) {
     if (!providerId) return;
     setBusy(true);
     setError("");
     setMsg("");
     try {
-      const res = await api<{ url: string; path: string; expiresInDays: number }>("/api/rental/merchant/staff/invite", {
-        method: "POST",
-        body: { providerId },
-      });
+      const res = await api<{ url: string; path: string; expiresInDays: number; staffName?: string }>(
+        "/api/rental/merchant/staff/invite",
+        {
+          method: "POST",
+          body: { providerId, ...(staff ? { staffId: staff.id } : {}) },
+        },
+      );
       const fullUrl =
         typeof window !== "undefined" && window.location.origin ? `${window.location.origin}${res.path}` : res.url;
       setInviteUrl(fullUrl);
       setCopiedInvite(false);
-      setMsg(`已生成员工工作台绑定链接（${res.expiresInDays} 天有效），转发给同事在微信中打开即可入驻。`);
+      setMsg(
+        staff
+          ? `已生成「${staff.name}」专属绑定链接（${res.expiresInDays} 天有效），请转发给本人微信打开并完成关联。`
+          : `已生成通用员工工作台绑定链接（${res.expiresInDays} 天有效），转发给同事在微信中打开即可入驻。`,
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "生成邀请链接失败");
     } finally {
@@ -349,10 +356,10 @@ export default function MerchantStaffTab({
             <button
               type="button"
               disabled={busy}
-              onClick={handleGenerateInvite}
+              onClick={() => handleGenerateInvite()}
               className="cursor-pointer rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
             >
-              生成绑定链接
+              生成通用链接
             </button>
           </div>
           <p className="text-[11px] text-gray-500">
@@ -458,7 +465,7 @@ export default function MerchantStaffTab({
                 ) : (
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <UserCheck className={`h-3.5 w-3.5 shrink-0 ${s.active ? "text-teal-700" : "text-gray-400"}`} />
                         <span className="truncate text-xs font-bold text-gray-900">{s.name}</span>
                         <span
@@ -468,12 +475,28 @@ export default function MerchantStaffTab({
                         >
                           {s.active ? "在岗" : "已停用"}
                         </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            s.memberId ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"
+                          }`}
+                        >
+                          {s.memberId ? "已绑账号" : "未绑账号"}
+                        </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-gray-500 tabular-nums">{summarizeHours(s.openHours)}</div>
                     </div>
 
                     {canManage && (
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleGenerateInvite({ id: s.id, name: s.name })}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1.5 text-[11px] font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          绑定
+                        </button>
                         <button
                           type="button"
                           disabled={busy}

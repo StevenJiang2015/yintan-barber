@@ -36,6 +36,8 @@ export interface SceneClientConfig<TData = unknown> {
   readonly Header: ComponentType<SceneHeaderProps<TData>>;
   /** 可选：顶栏下方紧凑状态条组件（如进行中的预约或待确认看房） */
   readonly StatusBanner?: ComponentType<SceneStatusBannerProps<TData>>;
+  /** 可选：底部输入框默认占位水印文字；缺省为空字符串 */
+  getPlaceholder?(data: TData): string;
   /** 构建对话流开头的欢迎消息及 URL 触发的附加卡片 */
   buildInitialMessages(ctx: { data: TData; params: URLSearchParams; messages: ChatMessage[] }): ChatMessage[];
   /** 可选：拦截快捷指令芯片点击；返回 true 表示已处理，否则默认作为文本发送 */

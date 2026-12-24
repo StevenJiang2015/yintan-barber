@@ -8,7 +8,7 @@ export type RentalCtx = {
   scope: SceneScope;
   cityId: string;
   cityName: string;
-  provider?: { id: string; name: string; phone?: string | null } | null;
+  provider?: { id: string; name: string; phone?: string | null; activeStaffNames?: string[] } | null;
   slots: RentalSlots;
 };
 
@@ -51,7 +51,12 @@ export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
   ].join("\n");
 
   const scopeDesc = ctx.provider
-    ? `当前为单商户私域态：仅推荐与服务「${ctx.provider.name}」名下房源（严禁提及或对比其他商户）。`
+    ? [
+        `当前为单商户私域态：仅推荐与服务「${ctx.provider.name}」名下房源（严禁提及或对比其他商户）。`,
+        `商家电话：${ctx.provider.phone || "暂未登记"}。`,
+        `当前有效房产顾问（按入职先后排序）：${ctx.provider.activeStaffNames?.length ? ctx.provider.activeStaffNames.join("、") : "暂未配置"}。`,
+        `用户询问商家名、商家电话、房产顾问或AI身份时，必须严格照实完整列出上述最新登记信息；若历史对话中的电话或顾问名单与此处不一致，一律以此处最新信息为准，严禁漏人或沿用旧回答。`,
+      ].join("")
     : `当前为「${ctx.cityName}」同城聚合态，可跨商户客观对比推荐。`;
 
   const dynamicTail = [

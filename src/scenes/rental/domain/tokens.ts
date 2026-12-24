@@ -36,6 +36,8 @@ export type RentalMerchantLinkPayload = {
 export type RentalBindPayload = {
   providerId: string;
   role: "OWNER" | "STAFF";
+  /** 可选：专属绑定至某位 ViewingStaff 顾问档案 */
+  staffId?: string;
 };
 
 /** 提案确认令牌 15 分钟有效，锁死商户、房源、时间/日期与估算价 */
@@ -49,7 +51,16 @@ export const verifyRentalMerchantLink = (t: string | null | undefined) =>
   verifyToken<RentalMerchantLinkPayload>(t, PURPOSE.merchant);
 
 /** 商户成员零密码绑定令牌（默认 7 天有效），与理发 haircut:bind 物理隔离 */
-export const signRentalBind = (providerId: string, role: "OWNER" | "STAFF" = "OWNER", expiresIn = "7d") =>
-  signToken(PURPOSE.bind, { providerId, role } satisfies RentalBindPayload, expiresIn);
+export const signRentalBind = (
+  providerId: string,
+  role: "OWNER" | "STAFF" = "OWNER",
+  expiresIn = "7d",
+  staffId?: string,
+) =>
+  signToken(
+    PURPOSE.bind,
+    { providerId, role, ...(staffId ? { staffId } : {}) } satisfies RentalBindPayload,
+    expiresIn,
+  );
 export const verifyRentalBind = (t: string | null | undefined) =>
   verifyToken<RentalBindPayload>(t, PURPOSE.bind);

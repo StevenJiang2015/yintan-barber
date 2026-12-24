@@ -269,6 +269,8 @@ export type ManagedProviderSummary = {
   id: string;
   name: string;
   role: "OWNER" | "STAFF";
+  /** 若该成员账号已绑定至某条 ViewingStaff 顾问档案，透出其顾问姓名 */
+  staffName?: string;
 };
 
 export type RentalBootstrapData = {

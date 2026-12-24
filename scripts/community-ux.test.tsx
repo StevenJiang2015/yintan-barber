@@ -13,6 +13,9 @@ import { ShopCard } from "../src/scenes/haircut/ui/ShopCard";
 import type { PropertyDetailView, RentalOrderView } from "../src/scenes/rental/cards";
 import { buildCommunityGuide } from "../src/scenes/rental/domain/community";
 import { summarizeSelectedComparison } from "../src/scenes/rental/domain/compare-summary";
+import { isMerchantInfoQuery, tryRentalFastPath } from "../src/scenes/rental/fallback";
+import { buildRentalPromptParts } from "../src/scenes/rental/prompt";
+import { signRentalBind, verifyRentalBind } from "../src/scenes/rental/domain/tokens";
 import { getPropertyDetailById, queryRentalListings } from "../src/scenes/rental/domain/discovery";
 import { parseGeoBundle } from "../src/scenes/rental/domain/geo-sync";
 import { canNavigateOrder, orderFullInclude, toRentalOrderView } from "../src/scenes/rental/domain/order";
@@ -465,4 +468,96 @@ test("summarizeSelectedComparison: 参考资料仅保留所选小区，不混入
     consumeAiQuota: async () => false,
   });
   assert.equal(noKb.sourcesCard, undefined);
+});
+
+test("merchant info: 私域直出准确商家名/电话/有效顾问，过滤停用顾问，聚合态不触发", async () => {
+  for (const q of ["商家名", "商家电话", "房产顾问", "顾问", "电话", "联系电话", "带看顾问", "怎么联系商家", "AI", "谁是AI", "你是谁", "数字分身"]) {
+    assert.equal(isMerchantInfoQuery(q), true, `应命中: ${q}`);
+  }
+  for (const q of ["推荐两居海景房", "帮我对比两居并约顾问看房", "预约明天10点看房", "查一下空房"]) {
+    assert.equal(isMerchantInfoQuery(q), false, `不应拦截: ${q}`);
+  }
+
+  const tag = `tminfo-${Date.now()}`;
+  const providerId = `${tag}-p`;
+  try {
+    await db.provider.create({
+      data: {
+        id: providerId,
+        sceneId: "rental",
+        cityId: "yintan",
+        name: "测试金牌置业",
+        phone: "13900008888",
+        status: "ACTIVE",
+      },
+    });
+    await db.viewingStaff.createMany({
+      data: [
+        { id: `${tag}-s-oldest`, providerId, name: "林顾问（最早）", openHours: [], active: true, createdAt: new Date("2026-12-01T00:00:00Z") },
+        { id: `${tag}-a-newer`, providerId, name: "刘大头（较新）", openHours: [], active: true, createdAt: new Date("2026-12-24T00:00:00Z") },
+        { id: `${tag}-m-inactive`, providerId, name: "王顾问（已停用）", openHours: [], active: false, createdAt: new Date("2026-12-10T00:00:00Z") },
+      ],
+    });
+
+    const outChunks: string[] = [];
+    const writer = {
+      say: (t: string) => outChunks.push(t),
+      apply: () => {},
+      suggest: () => {},
+    };
+
+    const aggHandled = await tryRentalFastPath(
+      {
+        user: { id: "u1" } as never,
+        scope: { scopeKey: "city:yintan", cityId: "yintan" },
+        cityId: "yintan",
+        cityName: "乳山银滩",
+        provider: null,
+        slots: {},
+      },
+      "商家电话",
+      writer as never,
+    );
+    assert.equal(aggHandled, false);
+
+    const ctx = {
+      user: { id: "u1" } as never,
+      scope: { scopeKey: `provider:${providerId}`, cityId: "yintan", providerId },
+      cityId: "yintan",
+      cityName: "乳山银滩",
+      provider: { id: providerId, name: "测试金牌置业", phone: "13900008888", activeStaffNames: ["林顾问（最早）", "刘大头（较新）"] },
+      slots: {},
+    };
+    const handled = await tryRentalFastPath(ctx, "AI", writer as never);
+    assert.equal(handled, true);
+    const reply = outChunks.join("");
+    assert.ok(reply.includes("测试金牌置业"));
+    assert.ok(reply.includes("13900008888"));
+    assert.ok(reply.includes("房产顾问：林顾问（最早）、刘大头（较新）"), `排序或名单不正确: ${reply}`);
+    assert.ok(!reply.includes("王顾问（已停用）"));
+
+    const prompt = buildRentalPromptParts(ctx);
+    assert.ok(prompt.dynamicTail.includes("13900008888"));
+    assert.ok(prompt.dynamicTail.includes("林顾问（最早）、刘大头（较新）"));
+    assert.ok(!prompt.dynamicTail.includes("王顾问（已停用）"));
+  } finally {
+    await db.viewingStaff.deleteMany({ where: { providerId } });
+    await db.provider.deleteMany({ where: { id: providerId } });
+  }
+});
+
+test("signRentalBind / verifyRentalBind: 支持可选 staffId 专属绑定令牌", async () => {
+  const generic = await signRentalBind("p-demo", "STAFF", "7d");
+  const genericPayload = await verifyRentalBind(generic);
+  assert.ok(genericPayload);
+  assert.equal(genericPayload.providerId, "p-demo");
+  assert.equal(genericPayload.role, "STAFF");
+  assert.equal(genericPayload.staffId, undefined);
+
+  const bound = await signRentalBind("p-demo", "STAFF", "7d", "staff-123");
+  const boundPayload = await verifyRentalBind(bound);
+  assert.ok(boundPayload);
+  assert.equal(boundPayload.providerId, "p-demo");
+  assert.equal(boundPayload.role, "STAFF");
+  assert.equal(boundPayload.staffId, "staff-123");
 });

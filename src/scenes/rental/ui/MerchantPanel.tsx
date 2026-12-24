@@ -152,16 +152,30 @@ export default function RentalMerchantPanel({
         await api("/api/scenes/rental/bootstrap");
 
         if (bindToken) {
-          const bound = await api<{ provider: { id: string; name: string }; role: string; wechat: boolean }>(
+          const bound = await api<{
+            provider: { id: string; name: string };
+            role: string;
+            staffName?: string;
+            preservedOwner?: boolean;
+            skippedStaffBind?: boolean;
+            wechat: boolean;
+          }>(
             "/api/rental/merchant/bind",
             { body: { token: bindToken } },
           );
           if (!alive) return;
-          setMsg(
-            bound.wechat
-              ? `已成功绑定为「${bound.provider.name}」商户成员，新意向单将同步通知您。`
-              : `已成功绑定为「${bound.provider.name}」商户成员（非微信环境将采用站内列表管理）。`,
-          );
+          if (bound.preservedOwner && bound.skippedStaffBind) {
+            setMsg(`当前账号已是「${bound.provider.name}」店长，未绑定为该员工；请让员工在自己的微信或浏览器无痕窗口打开此链接。`);
+          } else {
+            const roleLabel = bound.role === "OWNER" ? "店长" : "员工";
+            const staffSuffix = bound.staffName ? `（已关联顾问：${bound.staffName}）` : "";
+            const ownerNote = bound.preservedOwner ? "（已保留您的店长权限）" : "";
+            setMsg(
+              bound.wechat
+                ? `已成功绑定为「${bound.provider.name}」${roleLabel}${staffSuffix}${ownerNote}，新意向单将同步通知您。`
+                : `已成功绑定为「${bound.provider.name}」${roleLabel}${staffSuffix}${ownerNote}（非微信环境将采用站内列表管理）。`,
+            );
+          }
           window.history.replaceState(null, "", "/rental?m=list");
         }
 
@@ -296,6 +310,21 @@ export default function RentalMerchantPanel({
       }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "操作失败");
+      if (e instanceof ApiError && e.code === "bad_state") {
+        // 状态已被后台任务或其他端推进时，自动同步最新订单与列表，避免继续停留在过期按钮
+        try {
+          if (providers.length > 0) {
+            const refreshed = await loadOrders(activeProviderId || undefined);
+            const all = [...refreshed.pending, ...refreshed.active, ...refreshed.history];
+            const latest = all.find((x) => x.id === order.id);
+            if (latest) setOrder(latest);
+          } else {
+            await loadSingleOrder(order.id);
+          }
+        } catch {
+          // 忽略静默刷新失败，保留原始 409 错误提示
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -355,8 +384,22 @@ export default function RentalMerchantPanel({
         <header className="sticky top-0 z-10 border-b border-gray-200/80 bg-white/95 px-4 py-3 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="truncate text-[15px] font-bold text-gray-900">
-                房产商家工作台{currentProvider ? ` · ${currentProvider.name}` : ""}
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-[15px] font-bold text-gray-900">
+                  房产商家工作台{currentProvider ? ` · ${currentProvider.name}` : ""}
+                </span>
+                {scopedProvider && (
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      scopedProvider.role === "OWNER"
+                        ? "bg-teal-100 text-teal-800"
+                        : "bg-gray-100 text-gray-700"
+                    }`}
+                  >
+                    {scopedProvider.role === "OWNER" ? "店长" : "员工"}
+                    {scopedProvider.staffName ? ` · ${scopedProvider.staffName}` : ""}
+                  </span>
+                )}
               </div>
               {providers.length > 0 && (
                 <div className="text-[11px] text-gray-500">

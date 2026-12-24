@@ -129,6 +129,7 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
   defaultSuggestions: DEFAULT_SUGGESTIONS,
   Header: RentalHeader,
   StatusBanner: RentalStatusBanner,
+  getPlaceholder: (data) => (data.scopeProvider ? "输入“商家名”，“商家电话”和“房产顾问”" : ""),
 
   renderOverlayMode(params) {
     const m = params.get("m");

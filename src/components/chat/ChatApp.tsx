@@ -279,7 +279,13 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
           {error && <div className="px-4 pb-3 text-center text-xs text-red-600">{error}</div>}
         </main>
 
-        <Composer suggestions={quickCommands} busy={busy} onSend={sendText} onSuggestion={handleQuickChip} />
+        <Composer
+          suggestions={quickCommands}
+          busy={busy}
+          placeholder={config.getPlaceholder ? config.getPlaceholder(bootstrap.data) : ""}
+          onSend={sendText}
+          onSuggestion={handleQuickChip}
+        />
       </div>
     </div>
   );

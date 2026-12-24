@@ -12,10 +12,24 @@ export const GET = handle(async (req: NextRequest) => {
   if (!user) throw fail(401, "no_session", "请先刷新页面建立会话");
 
   const memberships = await listUserProviders(user.id, RENTAL_SCENE_ID);
+  const linkedStaff = memberships.length
+    ? await db.viewingStaff.findMany({
+        where: { memberId: { in: memberships.map((m) => m.id) } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { memberId: true, name: true },
+      })
+    : [];
+  const staffNameByMemberId = new Map<string, string>();
+  for (const s of linkedStaff) {
+    if (s.memberId && !staffNameByMemberId.has(s.memberId)) {
+      staffNameByMemberId.set(s.memberId, s.name);
+    }
+  }
   const providers: ManagedProviderSummary[] = memberships.map((m) => ({
     id: m.provider.id,
     name: m.provider.name,
     role: m.role,
+    ...(staffNameByMemberId.has(m.id) ? { staffName: staffNameByMemberId.get(m.id) } : {}),
   }));
 
   const requestedProviderId = req.nextUrl.searchParams.get("providerId")?.trim() || undefined;

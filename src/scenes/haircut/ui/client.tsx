@@ -110,6 +110,7 @@ export const haircutClientConfig: SceneClientConfig<HaircutBootstrapData> = {
   defaultSuggestions: DEFAULT_SUGGESTIONS,
   Header: HaircutHeader,
   StatusBanner: HaircutStatusBanner,
+  getPlaceholder: () => "输入“剪发”“地址”或“营业时间”...",
 
   renderOverlayMode(params) {
     const m = params.get("m");

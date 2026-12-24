@@ -47,6 +47,7 @@ export type ViewingStaffView = {
   name: string;
   openHours: StaffOpenHours;
   active: boolean;
+  memberId: string | null;
 };
 
 function normalizeOpenHours(raw: unknown): StaffOpenHours {
@@ -57,8 +58,8 @@ function normalizeOpenHours(raw: unknown): StaffOpenHours {
 export async function listViewingStaff(providerId: string): Promise<ViewingStaffView[]> {
   const rows = await db.viewingStaff.findMany({
     where: { providerId },
-    orderBy: [{ active: "desc" }, { id: "asc" }],
-    select: { id: true, providerId: true, name: true, openHours: true, active: true },
+    orderBy: [{ active: "desc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, providerId: true, name: true, openHours: true, active: true, memberId: true },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -66,6 +67,7 @@ export async function listViewingStaff(providerId: string): Promise<ViewingStaff
     name: r.name,
     openHours: normalizeOpenHours(r.openHours),
     active: r.active,
+    memberId: r.memberId,
   }));
 }
 
@@ -89,7 +91,7 @@ export async function createViewingStaff(opts: {
         openHours: openHours as unknown as Prisma.InputJsonValue,
         active: true,
       },
-      select: { id: true, providerId: true, name: true, openHours: true, active: true },
+      select: { id: true, providerId: true, name: true, openHours: true, active: true, memberId: true },
     });
   });
 
@@ -111,6 +113,7 @@ export async function createViewingStaff(opts: {
     name: created.name,
     openHours: normalizeOpenHours(created.openHours),
     active: created.active,
+    memberId: created.memberId,
   };
 }
 
@@ -147,7 +150,7 @@ export async function updateViewingStaff(opts: {
           : {}),
         ...(opts.patch.active !== undefined ? { active: opts.patch.active } : {}),
       },
-      select: { id: true, providerId: true, name: true, openHours: true, active: true },
+      select: { id: true, providerId: true, name: true, openHours: true, active: true, memberId: true },
     });
   });
 
@@ -173,5 +176,6 @@ export async function updateViewingStaff(opts: {
     name: updated.name,
     openHours: normalizeOpenHours(updated.openHours),
     active: updated.active,
+    memberId: updated.memberId,
   };
 }

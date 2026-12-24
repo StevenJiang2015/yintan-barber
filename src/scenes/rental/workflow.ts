@@ -101,17 +101,14 @@ const rentalWorkflowSpec: WorkflowSpec<
       });
     }
 
-    // 确认后排自动完成任务：看房结束 +2h；租房入住后于退房次日自动完成
+    // 确认后排自动完成任务：看房结束 +2h；租房入住后于退房次日自动完成（均至少晚于当前 +2h，防补确认旧单被 after() 秒关）
     if (action === "confirm" && updated.kind === "VIEWING" && updated.endAt) {
-      await enqueue(
-        tx,
-        `${RENTAL_SCENE_ID}.auto_complete`,
-        { orderId: updated.id },
-        new Date(updated.endAt.getTime() + 2 * 3600_000),
-      );
+      const runAt = new Date(Math.max(updated.endAt.getTime(), Date.now()) + 2 * 3600_000);
+      await enqueue(tx, `${RENTAL_SCENE_ID}.auto_complete`, { orderId: updated.id }, runAt);
     } else if (action === "check_in" && updated.kind === "STAY" && updated.checkOut) {
       const nextDay = parseIsoDateUtc(addIsoDays(formatIsoDateUtc(updated.checkOut), 1));
-      await enqueue(tx, `${RENTAL_SCENE_ID}.auto_complete`, { orderId: updated.id }, nextDay);
+      const runAt = new Date(Math.max(nextDay.getTime(), Date.now() + 2 * 3600_000));
+      await enqueue(tx, `${RENTAL_SCENE_ID}.auto_complete`, { orderId: updated.id }, runAt);
     }
 
     if (action === "confirm" || action === "reject" || action === "cancel" || action === "expire") {

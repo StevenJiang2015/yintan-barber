@@ -47,8 +47,8 @@ async function main() {
   }
 
   const staffs = [
-    { id: "staff-haian-lin", providerId: "provider-yintan-haian", name: "林顾问（海岸置业）", openHours: DEFAULT_STAFF_HOURS, active: true },
-    { id: "staff-sunny-chen", providerId: "provider-yintan-sunny", name: "陈管家（阳光海居）", openHours: DEFAULT_STAFF_HOURS, active: true },
+    { id: "staff-haian-lin", providerId: "provider-yintan-haian", name: "林顾问", openHours: DEFAULT_STAFF_HOURS, active: true },
+    { id: "staff-sunny-chen", providerId: "provider-yintan-sunny", name: "陈管家", openHours: DEFAULT_STAFF_HOURS, active: true },
   ];
   for (const s of staffs) {
     await db.viewingStaff.upsert({ where: { id: s.id }, create: s, update: s });

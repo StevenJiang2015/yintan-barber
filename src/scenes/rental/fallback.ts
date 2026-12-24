@@ -243,9 +243,42 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
   }
 }
 
+/** 判断用户输入是否为纯「查当前商家信息 / 电话 / 房产顾问 / AI 身份」的直出问题 */
+export function isMerchantInfoQuery(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 32) return false;
+  // 包含找房、对比、价格或预约动作时交由正常对话/工具处理，避免误拦截
+  if (/买|租|推荐|对比|价格|多少钱|几居|户型|海景|供暖|看房|预约|视频看|算价|空房|我的/.test(t)) {
+    return false;
+  }
+  if (/^(ai|你是谁|谁是\s*ai|人工|真人|客服)$/i.test(t)) return true;
+  return /商家|商户|门店|店铺|店名|电话|手机|联系方式|怎么联系|顾问|经纪人|数字分身/.test(t);
+}
+
+/** 确定性输出当前私域商户的登记名称、电话与有效带看顾问名单（按创建时间升序，严禁编造或跨商户读取） */
+async function replyMerchantInfo(ctx: RentalCtx, out: TurnWriter<Card>): Promise<void> {
+  const provider = ctx.provider;
+  if (!provider) return;
+
+  const activeStaff = await db.viewingStaff.findMany({
+    where: { providerId: provider.id, active: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { name: true },
+  });
+  const phoneText = provider.phone?.trim() || "暂未登记";
+  const staffText = activeStaff.length ? activeStaff.map((s) => s.name).join("、") : "暂未配置有效顾问";
+
+  out.say(`商家名称：${provider.name}\n商家电话：${phoneText}\n房产顾问：${staffText}`);
+  out.suggest(["对比热销海景房", "按天/月租房推荐", "我的看房/租房单"]);
+}
+
 /** 0-Token 高置信度快捷短语直出（命中则完全不调用大模型） */
 export async function tryRentalFastPath(ctx: RentalCtx, text: string, out: TurnWriter<Card>): Promise<boolean> {
   const t = text.trim();
+  if (ctx.provider && isMerchantInfoQuery(t)) {
+    await replyMerchantInfo(ctx, out);
+    return true;
+  }
   if (t === "我的看房/租房单" || t === "我的预约" || t === "查看我的预约") {
     await runRentalAction(ctx, { type: "quick", name: "my_orders" }, out);
     return true;
@@ -291,6 +324,12 @@ function extractBedrooms(text: string): number | undefined {
 /** 增强规则降级引擎（mock 模式 / 配额熔断 / LLM 超时兜底）：依然完整跑通 RAG、找房对比、看房与算价 */
 export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnWriter<Card>): Promise<void> {
   const t = text.trim();
+
+  // 0. 私域态查询商家名称/电话/房产顾问
+  if (ctx.provider && isMerchantInfoQuery(t)) {
+    await replyMerchantInfo(ctx, out);
+    return;
+  }
 
   // 1. 查看我的意向单
   if (/我的(订单|预约|看房|租房|意向)/.test(t)) {
