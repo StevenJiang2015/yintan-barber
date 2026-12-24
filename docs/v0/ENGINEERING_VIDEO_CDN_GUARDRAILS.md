@@ -195,3 +195,38 @@ npm run videos:sync-oss
 3. 重启服务后打开 `/rental` 与 `/rental/listings`，图片全部来自 `IMAGE_BASE_URL`；点击播放视频，`POST /api/rental/media/{id}/play` 返回带 `OSSAccessKeyId` / `Expires` / `Signature` 的临时 URL 并能正常拖动播放。
 4. 在商户工作台「房源」Tab 选择一条手机短视频直传，确认浏览器 Network 中直接 `POST` 到 `https://<bucket>.<region>.aliyuncs.com` 返回 `200`。
 5. 后续接 CDN 时，只需将 `MEDIA_BASE_URL` 指向视频 CDN 域名并配置 `MEDIA_CDN_AUTH_KEY`（与 CDN 控制台 TTL 一致），代码零改动自动切换为 CDN A 型鉴权。
+
+## 9. 当前落地状态与阶段二低成本 CDN 方案（2026-12-24 更新）
+
+### 9.1 已实测验证的当前状态
+- **当前 Bucket**：`rental-agent`（`oss-rg-china-mainland`，无地域属性 Bucket，标准存储 + 本地冗余 LRS，私有 ACL + 关闭阻止公共访问 + Bucket Policy 放行 `providers/*/posters/*` 与 `shared/*` 匿名只读）。
+  - 注：无地域桶**没有内网 Endpoint**，开发与客户端直传阶段零影响；若未来将后端部署到阿里云固定地域 ECS 且需要内网免费读写 OSS，可按需迁至常规单地域桶（如 `oss-cn-qingdao`）。
+- **数据库全量 OSS key 校验（0 条外链）**：
+  - `Community.coverPosterKey`：6/6 相对 OSS key
+  - `Property.coverPosterKey`：10/10 相对 OSS key
+  - `PropertyMedia.storageKey`：VIDEO 8/8、IMAGE 7/7 相对 OSS key；视频违反 `providers/{providerId}/videos/` 前缀 **0 条**
+  - `PropertyMedia.posterKey`：VIDEO 8/8 相对 OSS key（IMAGE 为 `null`）
+  - `RentalListingDraft.videoKey`：5/5 相对 OSS key
+- **权限实测**：无签名 `HEAD` 访问视频返回 **`403`**，无签名 `HEAD` 访问图片返回 **`200`**。
+- **上线前提醒**：生产环境务必将 `DEMO_MODE` 设为 `false`；本机如使用代理 TUN/Fake-IP 模式，需将 `*.aliyuncs.com` 加入 `DIRECT` 直连规则。
+
+### 9.2 最简单、最低成本的阿里云 CDN 升级方案（代码零改动）
+阿里云 CDN 流量包**按地域通用、不按域名收费**，因此推荐**双免费二级域名 + 共享 1 个中国内地 CDN 流量包**（需主域名已 ICP 备案），避免单域名混配参数规则导致缓存串档：
+
+| 二级域名 | 源站 | 关键配置 |
+|---|---|---|
+| `img.<你的域名>`（图片/封面） | `rental-agent.oss-rg-china-mainland.aliyuncs.com` | **保留 `x-oss-process` 参数**（不要过滤）、缓存 30 天、Referer 允许空（兼容微信） |
+| `media.<你的域名>`（私有视频） | `rental-agent.oss-rg-china-mainland.aliyuncs.com` | 开启 **私有 Bucket 回源**、**A 型鉴权**（有效时长 `1800s`）、缓存 **过滤 `auth_key`**、开启 **Range 回源**、`.mp4` 缓存 30 天、单 IP 限频 + **日流量封顶**（冷启动 20–50GB，放量后 200GB） |
+
+切换时只需更新 `.env` 4 行（零改代码，重启生效，同时自动激活 `/api/cron/tick` T+1 对账）：
+```env
+IMAGE_BASE_URL="https://img.<你的域名>"
+MEDIA_BASE_URL="https://media.<你的域名>"
+MEDIA_CDN_AUTH_KEY="<CDN控制台A型鉴权主Key>"
+MEDIA_CDN_AUTH_TTL="1800"
+```
+成本控制：买最小档中国内地 **CDN 下行流量包**（停买 OSS 下行流量包），HTTPS 用免费 DV 证书；`.mp4` 与图片缓存 30 天后实际回源比例通常仅 5–15%。
+
+### 9.3 种子文件与地理主数据已同步
+- [prisma/seed-rental.ts](../../prisma/seed-rental.ts)（6 套演示房源封面及关联 `PropertyMedia`）和 [data/geo/yintan.json](../../data/geo/yintan.json)（6 个小区 `coverPosterKey`）已全部替换为 `rental-agent` 桶中已存在的相对 OSS key（0 处 `unsplash` 残留）。
+- 重跑 `npm run db:seed:rental` 或 `npm run geo:sync` 不会再覆盖回外链；未配置 `IMAGE_BASE_URL` 时前端会自动回退 `/api/placeholder`。

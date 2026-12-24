@@ -5,9 +5,7 @@ import { syncGeoFile } from "../src/scenes/rental/domain/geo-sync";
 
 // 幂等房产场景演示种子（可重复执行）：
 // 1. 地理主数据复用 data/geo/yintan.json（单一事实源，与生产 npm run geo:sync 完全一致）；
-// 2. 演示商户与房源：2 家演示商户（各 1 名带看顾问）、6 套差异化房源。
-
-const unsplash = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=750&q=80`;
+// 2. 演示商户与房源：2 家演示商户（各 1 名带看顾问）、6 套差异化房源（图片/视频均引用相对 OSS key）。
 
 const DEFAULT_STAFF_HOURS = Array.from({ length: 7 }, () => ["09:00", "18:00"]);
 
@@ -116,7 +114,7 @@ async function main() {
       highlights: ["冬季暖气22℃稳定", "出门即西区早市", "支持先租后买"],
       description:
         "西区海景花园中层电梯两居，双卧室朝南阳光充足，已开通市政集中供暖与天然气灶具，做饭买菜极为方便。楼道干净无台阶，特别适合带70岁以上父母冬季过冬或长住养老，支持先短住体验再考虑入手。",
-      coverPosterKey: unsplash("1502672260266-1c1ef2d93688"),
+      coverPosterKey: "providers/provider-yintan-haian/posters/prop-prop-hj-2b-warm.jpg",
       saleEnabled: true,
       saleConfig: {
         listPriceWan: 32.8,
@@ -146,7 +144,7 @@ async function main() {
           type: "VIDEO",
           roomTag: "walkthrough",
           storageKey: "providers/provider-yintan-haian/videos/hj-2b-walkthrough.mp4",
-          posterKey: unsplash("1502672260266-1c1ef2d93688"),
+          posterKey: "providers/provider-yintan-haian/posters/media-poster-med-hj-1.jpg",
           durationSec: 52,
           caption: "一镜到底全屋走拍：展示南向阳光客厅、市政暖气片实测22度、燃气厨房做饭空间与小区直通早市南门",
           sort: 1,
@@ -155,7 +153,7 @@ async function main() {
           id: "med-hj-2",
           type: "IMAGE",
           roomTag: "living",
-          storageKey: unsplash("1502672260266-1c1ef2d93688"),
+          storageKey: "providers/provider-yintan-haian/posters/media-img-med-hj-2.jpg",
           caption: "明亮南向客厅与餐桌",
           sort: 2,
         },
@@ -163,7 +161,7 @@ async function main() {
           id: "med-hj-3",
           type: "IMAGE",
           roomTag: "bedroom",
-          storageKey: unsplash("1540518614846-7eded433c457"),
+          storageKey: "providers/provider-yintan-haian/posters/media-img-med-hj-3.jpg",
           caption: "主卧实木大床，采光温暖",
           sort: 3,
         },
@@ -189,7 +187,7 @@ async function main() {
       highlights: ["180°无遮挡海景", "冬天供暖足", "租售双挂可先试住"],
       description:
         "中区阳光海岸高楼层一线海景两居，站在南阳台就能俯瞰银滩白沙滩与日出。双电梯入户且带市政集中供暖，步行6分钟到大拇指商圈，既适合品质过冬度假，也是极具稀缺性的海景自住/资产房。",
-      coverPosterKey: unsplash("1512917774080-9991f1c4c750"),
+      coverPosterKey: "providers/provider-yintan-haian/posters/prop-prop-yg-2b-seaview.jpg",
       saleEnabled: true,
       saleConfig: {
         listPriceWan: 46.5,
@@ -219,7 +217,7 @@ async function main() {
           type: "VIDEO",
           roomTag: "balcony_seaview",
           storageKey: "providers/provider-yintan-haian/videos/yg-2b-seaview.mp4",
-          posterKey: unsplash("1512917774080-9991f1c4c750"),
+          posterKey: "providers/provider-yintan-haian/posters/media-poster-med-yg-1.jpg",
           durationSec: 45,
           caption: "15楼南阳台实拍无遮挡海景与海浪声，顺拍客厅大落地窗、两间海景卧室与集中供暖设施",
           sort: 1,
@@ -228,7 +226,7 @@ async function main() {
           id: "med-yg-2",
           type: "IMAGE",
           roomTag: "balcony_seaview",
-          storageKey: unsplash("1512917774080-9991f1c4c750"),
+          storageKey: "providers/provider-yintan-haian/posters/media-img-med-yg-2.jpg",
           caption: "一线南向看海大阳台",
           sort: 2,
         },
@@ -254,7 +252,7 @@ async function main() {
       highlights: ["双卫三居稀缺户型", "附赠固定车位", "原房东自住保养极新"],
       description:
         "阳光海岸稀缺三室两厅双卫边户，三代同堂居住互不打扰。全屋实木环保精装，原房东自住保养极佳，市政集中供暖全覆盖，仅出售不出租，随时可约实地或微信视频带看。",
-      coverPosterKey: unsplash("1600585154340-be6161a56a0c"),
+      coverPosterKey: "providers/provider-yintan-haian/posters/prop-prop-yg-3b-sale.jpg",
       saleEnabled: true,
       saleConfig: {
         listPriceWan: 58.0,
@@ -272,7 +270,7 @@ async function main() {
           id: "med-yg3-1",
           type: "IMAGE",
           roomTag: "living",
-          storageKey: unsplash("1600585154340-be6161a56a0c"),
+          storageKey: "providers/provider-yintan-haian/posters/media-img-med-yg3-1.jpg",
           caption: "宽敞通透大客厅，暂无录播视频支持预约微信视频实时带看",
           sort: 1,
         },
@@ -298,7 +296,7 @@ async function main() {
       highlights: ["月租折后仅1500+档位", "低楼层步梯不费劲", "总价18万起"],
       description:
         "西区蔚蓝湾2楼朝南精装一居，户型方正无浪费，厨房厨具齐全。社区安静、生活成本极低，适合1-2人春秋季旅居或预算敏感的置业客（注：本楼栋为冷暖空调采暖，无市政集中供暖）。",
-      coverPosterKey: unsplash("1560448204-e02f11c3d0e2"),
+      coverPosterKey: "providers/provider-yintan-haian/posters/prop-prop-wl-1b-budget.jpg",
       saleEnabled: true,
       saleConfig: {
         listPriceWan: 18.8,
@@ -327,7 +325,7 @@ async function main() {
           id: "med-wl-1",
           type: "IMAGE",
           roomTag: "living",
-          storageKey: unsplash("1560448204-e02f11c3d0e2"),
+          storageKey: "providers/provider-yintan-haian/posters/media-img-med-wl-1.jpg",
           caption: "整洁朝南一居室客厅与阳台",
           sort: 1,
         },
@@ -353,7 +351,7 @@ async function main() {
       highlights: ["同房型2套充足库存", "洗烘一体不怕海风潮湿", "远程办公与家庭度假优选"],
       description:
         "阳光海居品牌直营的悦海公馆精装海景两居，全新家具家电配洗烘一体机和独立办公书桌，步行3分钟到海边步道。同房型共有2套物理套间统一维护，暑期档期更充裕、按天随订随住。",
-      coverPosterKey: unsplash("1522708323590-d24dbb6b0267"),
+      coverPosterKey: "providers/provider-yintan-sunny/posters/prop-prop-yh-2b-apt.jpg",
       saleEnabled: false,
       saleConfig: undefined,
       rentEnabled: true,
@@ -380,7 +378,7 @@ async function main() {
           type: "VIDEO",
           roomTag: "walkthrough",
           storageKey: "providers/provider-yintan-sunny/videos/yh-2b-apt.mp4",
-          posterKey: unsplash("1522708323590-d24dbb6b0267"),
+          posterKey: "providers/provider-yintan-sunny/posters/media-poster-med-yh-1.jpg",
           durationSec: 38,
           caption: "公寓实拍走拍：海景飘窗、洗烘一体机、千兆宽带办公区与酒店级纯棉床品",
           sort: 1,
@@ -389,7 +387,7 @@ async function main() {
           id: "med-yh-2",
           type: "IMAGE",
           roomTag: "living",
-          storageKey: unsplash("1522708323590-d24dbb6b0267"),
+          storageKey: "providers/provider-yintan-sunny/posters/media-img-med-yh-2.jpg",
           caption: "现代简约精装客厅",
           sort: 2,
         },
@@ -415,7 +413,7 @@ async function main() {
       highlights: ["西区供暖一居稀缺", "早市医院步行5分钟", "月租高折扣"],
       description:
         "阳光海居托管的西区海景花园8楼电梯大一居，通市政集中供暖与天然气，阳光全天直射客厅和卧室。适合老两口过冬或单人/情侣长住，楼下买菜就医极便利，享受品牌管家24小时响应。",
-      coverPosterKey: unsplash("1493809842364-78817add7ffb"),
+      coverPosterKey: "providers/provider-yintan-sunny/posters/prop-prop-hj-1b-sunny.jpg",
       saleEnabled: false,
       saleConfig: undefined,
       rentEnabled: true,
@@ -439,7 +437,7 @@ async function main() {
           type: "VIDEO",
           roomTag: "walkthrough",
           storageKey: "providers/provider-yintan-sunny/videos/hj-1b-warm.mp4",
-          posterKey: unsplash("1493809842364-78817add7ffb"),
+          posterKey: "providers/provider-yintan-sunny/posters/media-poster-med-hj1-1.jpg",
           durationSec: 41,
           caption: "大一居实拍视频：展示朝南落地窗暖阳、市政暖气、独立明厨与电梯入户动线",
           sort: 1,
@@ -448,7 +446,7 @@ async function main() {
           id: "med-hj1-2",
           type: "IMAGE",
           roomTag: "living",
-          storageKey: unsplash("1493809842364-78817add7ffb"),
+          storageKey: "providers/provider-yintan-sunny/posters/media-img-med-hj1-2.jpg",
           caption: "温暖朝南客厅",
           sort: 2,
         },
