@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarCheck2, CheckCircle2, Clock3, Loader2, Phone, XCircle } from "lucide-react";
+import { CalendarCheck2, CheckCircle2, Clock3, Loader2, Navigation, Phone, XCircle } from "lucide-react";
 import { api, ApiError, uuid } from "@/components/api";
 import type { CardHandlers } from "@/components/cards/types";
+import { MapNavSheet } from "@/components/MapNavSheet";
 import type { ChatMessage } from "@/scenes/cards";
 import type { RentalCard, RentalOrderStatus, RentalOrderView } from "../cards";
 
@@ -206,6 +207,7 @@ export function RentalOrderStatusCard({
   h: CardHandlers;
 }) {
   const [o, setO] = useState(card.order);
+  const [navOpen, setNavOpen] = useState(false);
   const [error, setError] = useState("");
   const meta = STATUS_STYLE[o.status];
   const bootstrap = h.bootstrap;
@@ -268,27 +270,70 @@ export function RentalOrderStatusCard({
         {o.rejectReason && <p className="text-red-600">说明：{o.rejectReason}</p>}
         {error && <p className="text-red-600">{error}</p>}
 
-        <div className="flex gap-2 pt-2">
-          {o.providerPhone && (
-            <a
-              href={`tel:${o.providerPhone}`}
-              className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-gray-200 bg-gray-50 font-semibold text-gray-700 hover:bg-gray-100"
-            >
-              <Phone className="h-3.5 w-3.5" />
-              联系顾问
-            </a>
-          )}
-          {o.canCancel && (
-            <button
-              type="button"
-              onClick={cancel}
-              className="min-h-9 flex-1 cursor-pointer rounded-xl border border-gray-200 bg-white font-semibold text-gray-600 hover:bg-gray-50"
-            >
-              取消意向单
-            </button>
-          )}
-        </div>
+        {o.canNavigate ? (
+          <div className="space-y-1.5 pt-2">
+            <div className={`grid gap-2 ${o.providerPhone ? "grid-cols-2" : "grid-cols-1"}`}>
+              <button
+                type="button"
+                onClick={() => setNavOpen(true)}
+                className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-teal-700 font-semibold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.98]"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                一键导航
+              </button>
+              {o.providerPhone && (
+                <a
+                  href={`tel:${o.providerPhone}`}
+                  className="flex min-h-10 items-center justify-center gap-1 rounded-xl border border-gray-200 bg-gray-50 font-semibold text-gray-700 hover:bg-gray-100"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  联系顾问
+                </a>
+              )}
+            </div>
+            {o.canCancel && (
+              <button
+                type="button"
+                onClick={cancel}
+                className="flex min-h-8 w-full cursor-pointer items-center justify-center rounded-lg text-[11px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-700"
+              >
+                取消意向单
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex gap-2 pt-2">
+            {o.providerPhone && (
+              <a
+                href={`tel:${o.providerPhone}`}
+                className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-gray-200 bg-gray-50 font-semibold text-gray-700 hover:bg-gray-100"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                联系顾问
+              </a>
+            )}
+            {o.canCancel && (
+              <button
+                type="button"
+                onClick={cancel}
+                className="min-h-9 flex-1 cursor-pointer rounded-xl border border-gray-200 bg-white font-semibold text-gray-600 hover:bg-gray-50"
+              >
+                取消意向单
+              </button>
+            )}
+          </div>
+        )}
       </div>
+      {o.canNavigate && (
+        <MapNavSheet
+          open={navOpen}
+          onClose={() => setNavOpen(false)}
+          name={o.communityName}
+          address={o.communityAddress ?? o.communityName}
+          lat={o.communityLat}
+          lng={o.communityLng}
+        />
+      )}
     </div>
   );
 }

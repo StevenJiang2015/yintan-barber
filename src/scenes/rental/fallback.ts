@@ -3,6 +3,7 @@ import { ToolError } from "@/core/agent/tool";
 import type { TurnWriter } from "@/core/scene";
 import type { RentalAction, RentalIntent, RentalMessageCard as Card } from "./cards";
 import { summarizeSelectedComparison } from "./domain/compare-summary";
+import { buildCommunityGuide } from "./domain/community";
 import { orderFullInclude, toRentalOrderView } from "./domain/order";
 import type { RentalCtx } from "./prompt";
 import {
@@ -229,6 +230,16 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
     }
     out.apply({ result: "ok", cards: [{ type: "rental_order_status", order: toRentalOrderView(row) }] });
     out.say("这是该意向单的最新状态：");
+    return;
+  }
+
+  if (action.type === "community_guide") {
+    const guide = await buildCommunityGuide({ cityId: ctx.cityId, communityId: action.communityId });
+    if (guide.sourcesCard) {
+      out.apply({ result: "ok", cards: [guide.sourcesCard] });
+    }
+    out.say(guide.text);
+    out.suggest(["对比过冬供暖好房", "按天/月租房推荐"]);
   }
 }
 

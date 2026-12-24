@@ -169,8 +169,9 @@ function SceneChatShell({ sceneId }: { sceneId: string }) {
           if (e.t === "status") {
             setStatusText(e.d);
           } else if (e.t === "reset") {
-            // 洁净降级：清空本轮已输出的半截气泡，等待降级内容重写
+            // 洁净降级：清空本轮已输出的半截气泡与闭包缓存，避免重发卡片时追加重复
             setStatusText(null);
+            latestReply = { ...latestReply, content: "", cards: [] };
             if (started) {
               setMessages((prev) => prev.map((x) => (x.id === tmpId || x.id === reply.id ? { ...x, content: "", cards: [] } : x)));
             }

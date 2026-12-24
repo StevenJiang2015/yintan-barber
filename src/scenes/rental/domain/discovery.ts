@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { KnowledgeSourcesCardData } from "@/core/cards";
 import { db } from "@/core/db";
 import { embedQuery } from "@/core/llm";
+import { formatLocationAddress } from "@/core/map";
 import { imagePresetUrl } from "@/core/media";
 import { chineseBigrams, cosineSimilarity, searchKnowledge, type RagHit } from "@/core/rag";
 import { addDays, fmtPrice, todaySh } from "@/core/time";
@@ -10,6 +11,7 @@ import {
   RENTAL_SCENE_ID,
   type PropertyDetailView,
   type PropertySummary,
+  type RentalCommunityOption,
   type RentalComparisonChip,
   type RentalDistrictOption,
   type RentalIntent,
@@ -25,12 +27,17 @@ export const DEFAULT_CITY_ID = "yintan";
 
 export const propertyFullInclude = {
   provider: { select: { id: true, name: true, phone: true, status: true } },
+  city: { select: { name: true } },
   district: { select: { id: true, name: true } },
   community: {
     select: {
       id: true,
       name: true,
       aliases: true,
+      address: true,
+      lat: true,
+      lng: true,
+      buildYear: true,
       hasCentralHeating: true,
       beachDistanceM: true,
       elevatorNote: true,
@@ -150,7 +157,11 @@ export function toPropertySummary(
   return { summary, facts };
 }
 
-export function toPropertyDetail(row: PropertyFullRow, todayIso = todaySh()): { detail: PropertyDetailView; facts: ToolFacts } {
+export function toPropertyDetail(
+  row: PropertyFullRow,
+  todayIso = todaySh(),
+  sameCommunityCount = 1,
+): { detail: PropertyDetailView; facts: ToolFacts } {
   const { summary, facts } = toPropertySummary(row, { todayIso });
   const saleCfg = row.saleEnabled ? parseSaleConfig(row.saleConfig) : null;
   const rentCfg = row.rentEnabled ? parseRentConfig(row.rentConfig) : null;
@@ -163,6 +174,16 @@ export function toPropertyDetail(row: PropertyFullRow, todayIso = todaySh()): { 
     description: row.description,
     communityTags: row.community.tags,
     elevatorNote: row.community.elevatorNote,
+    buildYear: row.community.buildYear ?? null,
+    communityAddress: formatLocationAddress({
+      cityName: row.city.name,
+      districtName: row.district.name,
+      communityName: row.community.name,
+      address: row.community.address,
+    }),
+    communityLat: row.community.lat,
+    communityLng: row.community.lng,
+    sameCommunityCount,
     saleRights: saleCfg?.propertyRights,
     saleTaxNote: saleCfg?.taxNote,
     rentMinStayDays: rentCfg?.minStayDays,
@@ -576,7 +597,16 @@ export async function getPropertyDetailById(params: {
     include: propertyFullInclude,
   });
   if (!row) return null;
-  const { detail, facts } = toPropertyDetail(row);
+  const sameCommunityCount = await db.property.count({
+    where: {
+      cityId: params.cityId,
+      communityId: row.communityId,
+      active: true,
+      provider: { status: "ACTIVE" },
+      ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
+    },
+  });
+  const { detail, facts } = toPropertyDetail(row, todaySh(), sameCommunityCount);
   return { row, detail, facts };
 }
 
@@ -586,6 +616,7 @@ export async function queryRentalListings(params: {
   scopeProviderId?: string;
   intent?: "SALE" | "RENT" | "ALL";
   districtId?: string;
+  communityId?: string;
   hasVideo?: boolean;
   stayDays?: number;
 }): Promise<RentalListingsResponse> {
@@ -602,7 +633,15 @@ export async function queryRentalListings(params: {
       })()
     : undefined;
 
-  const [cityRow, providerRow, districts, rows] = await Promise.all([
+  const baseWhere: Prisma.PropertyWhereInput = {
+    cityId: params.cityId,
+    active: true,
+    provider: { status: "ACTIVE" },
+    ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
+    ...(intent === "SALE" ? { saleEnabled: true } : intent === "RENT" ? { rentEnabled: true } : {}),
+  };
+
+  const [cityRow, providerRow, districts, scopedCommunityRows, rows] = await Promise.all([
     db.city.findUnique({ where: { id: params.cityId }, select: { id: true, name: true } }),
     params.scopeProviderId
       ? db.provider.findFirst({
@@ -616,19 +655,39 @@ export async function queryRentalListings(params: {
       select: { id: true, name: true },
     }),
     db.property.findMany({
+      where: baseWhere,
+      select: {
+        districtId: true,
+        community: { select: { id: true, name: true } },
+      },
+    }),
+    db.property.findMany({
       where: {
-        cityId: params.cityId,
-        active: true,
-        provider: { status: "ACTIVE" },
-        ...(params.scopeProviderId ? { providerId: params.scopeProviderId } : {}),
-        ...(intent === "SALE" ? { saleEnabled: true } : intent === "RENT" ? { rentEnabled: true } : {}),
+        ...baseWhere,
         ...(params.districtId ? { districtId: params.districtId } : {}),
+        ...(params.communityId ? { communityId: params.communityId } : {}),
         ...(params.hasVideo ? { hasVideo: true } : {}),
       },
       include: propertyFullInclude,
       orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
     }),
   ]);
+
+  const commMap = new Map<string, RentalCommunityOption>();
+  for (const r of scopedCommunityRows) {
+    const existing = commMap.get(r.community.id);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      commMap.set(r.community.id, {
+        id: r.community.id,
+        name: r.community.name,
+        districtId: r.districtId,
+        count: 1,
+      });
+    }
+  }
+  const communities = [...commMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN"));
 
   const items = rows.map((r) => toPropertySummary(r, { todayIso, stayRange }).summary);
   const districtOptions: RentalDistrictOption[] = districts;
@@ -637,6 +696,7 @@ export async function queryRentalListings(params: {
     city: cityRow ?? { id: params.cityId, name: params.cityId },
     scopeProvider: providerRow ?? null,
     districts: districtOptions,
+    communities,
     items,
     total: items.length,
   };

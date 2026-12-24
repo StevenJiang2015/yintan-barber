@@ -1,6 +1,7 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
+import { mergeKnowledgeSourcesCards } from "@/core/cards";
 import type { ChatMessage } from "@/scenes/cards";
 import CardView from "../cards/CardView";
 import type { CardHandlers } from "../cards/types";
@@ -22,7 +23,7 @@ export default function MessageList({
         if (m.role === "event") {
           return (
             <div key={m.id} className="flex flex-col items-center space-y-2.5">
-              {m.cards?.map((c, i) => <CardView key={i} card={c} h={h} />)}
+              {m.cards ? mergeKnowledgeSourcesCards(m.cards).map((c, i) => <CardView key={i} card={c} h={h} />) : null}
             </div>
           );
         }
@@ -39,7 +40,7 @@ export default function MessageList({
             <div key={m.id} className="flex justify-end">
               <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-teal-700 px-3.5 py-2.5 text-[14px] leading-relaxed text-white shadow-xs tabular-nums">
                 {m.content}
-                {m.cards?.map((c, i) => <CardView key={i} card={c} h={h} />)}
+                {m.cards ? mergeKnowledgeSourcesCards(m.cards).map((c, i) => <CardView key={i} card={c} h={h} />) : null}
               </div>
             </div>
           );
@@ -55,7 +56,7 @@ export default function MessageList({
                   {m.content}
                 </div>
               ) : null}
-              {m.cards?.map((c, i) => <CardView key={i} card={c} h={h} />)}
+              {m.cards ? mergeKnowledgeSourcesCards(m.cards).map((c, i) => <CardView key={i} card={c} h={h} />) : null}
             </div>
           </div>
         );

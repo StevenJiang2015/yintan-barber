@@ -1,6 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
-import type { StreamEvent } from "../cards";
+import { mergeKnowledgeSourcesCards, type StreamEvent } from "../cards";
 import {
   getLlmClient,
   isLlmEnabled,
@@ -136,6 +136,9 @@ class Out<TCard> implements TurnWriter<TCard> {
     for (const c of o.cards ?? []) {
       this.turn.cards.push(c);
       this.emit({ t: "card", d: c });
+    }
+    if (this.turn.cards.length > 1) {
+      this.turn.cards = mergeKnowledgeSourcesCards(this.turn.cards as unknown as { type: string }[]) as unknown as TCard[];
     }
     if (o.suggestions?.length) this.suggest(o.suggestions);
   }

@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Calendar, ChevronRight, Flame, MapPin, Pause, Play, Sparkles, Video, Waves } from "lucide-react";
+import { Building2, Calendar, ChevronRight, Flame, Info, MapPin, Navigation, Pause, Play, Sparkles, Video, Waves } from "lucide-react";
 import type { CardHandlers } from "@/components/cards/types";
+import { MapNavSheet } from "@/components/MapNavSheet";
 import { fmtPrice } from "@/core/time";
 import type { PropertySummary, RentalBootstrapData, RentalCard } from "../cards";
 import { buildRentalQuery } from "./compare-pick";
@@ -314,6 +315,22 @@ export function PropertyDetailCard({
   h: CardHandlers;
 }) {
   const p = card.property;
+  const [navOpen, setNavOpen] = useState(false);
+  const boot = h.bootstrap?.data as Partial<RentalBootstrapData> | undefined;
+  const sameCommunityHref = `/rental/listings${buildRentalQuery({
+    city: boot?.city?.id ?? p.cityId,
+    p: boot?.scopeProvider?.id ?? null,
+    mode: boot?.mode ?? null,
+    intent: "ALL",
+    communityId: p.communityId,
+  })}`;
+  const communityMeta = [
+    p.buildYear ? `建于 ${p.buildYear} 年` : "",
+    `距海约 ${p.beachDistanceM}m`,
+    p.elevatorNote,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const openAt = (idx: number) => {
     const items = p.media.length
       ? p.media
@@ -443,6 +460,67 @@ export function PropertyDetailCard({
           <p className="rounded-lg bg-gray-50 px-2.5 py-1.5 text-[11px] text-gray-500">水电与押金：{p.rentUtilityNote}</p>
         )}
 
+        {/* 小区档案区：地址导航 + 建成年份/距海/电梯 + 配套标签 + 攻略与同小区联动 */}
+        <div className="space-y-2 rounded-xl border border-gray-200/70 bg-[#FAF8F5] p-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-xs font-bold text-gray-900">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                <span className="truncate">{p.communityName}</span>
+              </div>
+              <p className="mt-0.5 truncate text-[11px] text-gray-500">{p.communityAddress}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNavOpen(true)}
+              aria-label={`导航至${p.communityName}`}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-teal-700/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-50"
+            >
+              <Navigation className="h-3 w-3" />
+              导航
+            </button>
+          </div>
+
+          {communityMeta && <p className="text-[11px] leading-snug text-gray-600">{communityMeta}</p>}
+
+          {p.communityTags.length > 0 && (
+            <div className="flex flex-wrap gap-1 text-[10px]">
+              {p.communityTags.slice(0, 5).map((tag) => (
+                <span key={tag} className="rounded bg-white px-1.5 py-0.5 font-medium text-gray-600 ring-1 ring-gray-200/70">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              disabled={h.busy}
+              onClick={() =>
+                h.sendAction(
+                  { type: "community_guide", communityId: p.communityId },
+                  { role: "user", content: `查看「${p.communityName}」配套与攻略` },
+                )
+              }
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-700 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800 disabled:opacity-50"
+            >
+              <Info className="h-3 w-3 text-teal-700" />
+              小区配套与攻略
+            </button>
+            {p.sameCommunityCount > 1 && (
+              <button
+                type="button"
+                onClick={() => h.navigate(sameCommunityHref)}
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-teal-700/20 bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-800 transition hover:bg-teal-100"
+              >
+                本小区房源（{p.sameCommunityCount} 套）
+                <ChevronRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* 底部转化按钮 */}
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button
@@ -477,6 +555,14 @@ export function PropertyDetailCard({
           )}
         </div>
       </div>
+      <MapNavSheet
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        name={p.communityName}
+        address={p.communityAddress}
+        lat={p.communityLat}
+        lng={p.communityLng}
+      />
     </div>
   );
 }

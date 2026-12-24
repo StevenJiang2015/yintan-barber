@@ -91,6 +91,11 @@ export type PropertyDetailView = PropertySummary & {
   description: string;
   communityTags: string[];
   elevatorNote: string;
+  buildYear?: number | null;
+  communityAddress: string;
+  communityLat: number;
+  communityLng: number;
+  sameCommunityCount: number;
   saleRights?: string;
   saleTaxNote?: string;
   rentMinStayDays?: number;
@@ -140,6 +145,10 @@ export type RentalOrderView = {
   remark?: string;
   rejectReason?: string;
   canCancel: boolean;
+  communityAddress?: string;
+  communityLat?: number;
+  communityLng?: number;
+  canNavigate: boolean;
   /** 以下字段仅在商户视角下发（严禁直接下发明文客户手机号） */
   customerPhoneMasked?: string;
   hasCustomerPhone?: boolean;
@@ -277,10 +286,18 @@ export type RentalDistrictOption = {
   name: string;
 };
 
+export type RentalCommunityOption = {
+  id: string;
+  name: string;
+  districtId: string;
+  count: number;
+};
+
 export type RentalListingsResponse = {
   city: { id: string; name: string };
   scopeProvider: { id: string; name: string } | null;
   districts: RentalDistrictOption[];
+  communities: RentalCommunityOption[];
   items: PropertySummary[];
   total: number;
 };
@@ -365,6 +382,10 @@ export const rentalActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("show_order"),
     orderId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal("community_guide"),
+    communityId: z.string().min(1).max(64),
   }),
 ]);
 

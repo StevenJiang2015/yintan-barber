@@ -36,7 +36,8 @@
     "test:turn": "tsx --test scripts/turn-consistency.test.ts",
     "test:ingest": "tsx --test scripts/merchant-ingest.test.ts",
     "test:multicity": "tsx --test scripts/multi-city.test.ts",
-    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn && npm run test:ingest && npm run test:multicity",
+    "test:community": "tsx --test scripts/community-ux.test.tsx",
+    "test": "npm run test:scene && npm run test:agent && npm run test:ui && npm run test:phase0 && npm run test:rental && npm run test:phase2 && npm run test:plan && npm run test:slots && npm run test:turn && npm run test:ingest && npm run test:multicity && npm run test:community",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

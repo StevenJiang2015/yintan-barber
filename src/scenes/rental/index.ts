@@ -185,6 +185,8 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
         return { content: `选择入住 ${action.checkIn} 至 ${action.checkOut}` };
       case "show_order":
         return { content: "查看我的意向单" };
+      case "community_guide":
+        return { content: "查看小区配套与攻略" };
     }
   },
 });

@@ -34,6 +34,37 @@ export function isCommonCard(card: CardBase): card is CommonCard {
   return card.type === "notice" || card.type === "knowledge_sources";
 }
 
+/** 合并同条消息内的多张 knowledge_sources 卡片并按 (title, heading) 去重切片，保留首次出现位置 */
+export function mergeKnowledgeSourcesCards<T extends CardBase>(cards: readonly T[]): T[] {
+  const out: T[] = [];
+  let firstKsIndex = -1;
+  let mergedSources: KnowledgeSourcesCardData["sources"] = [];
+  const seen = new Set<string>();
+
+  for (const card of cards) {
+    if (card.type !== "knowledge_sources") {
+      out.push(card);
+      continue;
+    }
+    const ks = card as unknown as KnowledgeSourcesCardData;
+    const deduped = (ks.sources ?? []).filter((s) => {
+      const key = `${s.title}\0${s.heading ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (firstKsIndex === -1) {
+      firstKsIndex = out.length;
+      mergedSources = [...deduped];
+      out.push({ ...ks, sources: mergedSources } as unknown as T);
+    } else {
+      mergedSources.push(...deduped);
+    }
+  }
+
+  return out;
+}
+
 export function formatCommonCardNote(card: CommonCard): string {
   if (card.type === "notice") return `[系统通知：${card.text}]`;
   const titles = [...new Set(card.sources.map((s) => s.title))].slice(0, 3).join("、");

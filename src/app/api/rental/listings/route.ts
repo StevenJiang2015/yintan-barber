@@ -35,6 +35,7 @@ export const GET = handle(async (req: NextRequest) => {
           : "ALL";
 
   const districtId = sp.get("districtId")?.trim().slice(0, 64) || undefined;
+  const communityId = sp.get("communityId")?.trim().slice(0, 64) || undefined;
   const hasVideo = sp.get("hasVideo") === "1" || sp.get("hasVideo") === "true";
   const rawStayDays = sp.get("stayDays");
   const stayDays = rawStayDays ? Number(rawStayDays) : undefined;
@@ -44,6 +45,7 @@ export const GET = handle(async (req: NextRequest) => {
     scopeProviderId: scope.providerId,
     intent,
     districtId,
+    communityId,
     hasVideo: hasVideo || undefined,
     stayDays: Number.isFinite(stayDays) ? stayDays : undefined,
   });

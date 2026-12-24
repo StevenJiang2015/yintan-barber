@@ -4,6 +4,7 @@ import { appendEventForUser } from "@/core/conversation";
 import { collectErrorText, db } from "@/core/db";
 import { fail } from "@/core/http";
 import { enqueue } from "@/core/jobs";
+import { formatLocationAddress } from "@/core/map";
 import { imagePresetUrl } from "@/core/media";
 import { maskPhone, bindVerifiedPhone } from "@/core/phone";
 import { fmtDateTime, fmtPrice, shDate, todaySh } from "@/core/time";
@@ -40,7 +41,9 @@ export const orderFullInclude = {
       id: true,
       title: true,
       coverPosterKey: true,
-      community: { select: { name: true } },
+      city: { select: { name: true } },
+      district: { select: { name: true } },
+      community: { select: { name: true, address: true, lat: true, lng: true } },
     },
   },
   provider: { select: { id: true, name: true, phone: true } },
@@ -49,6 +52,17 @@ export const orderFullInclude = {
 } satisfies Prisma.PropertyOrderInclude;
 
 export type PropertyOrderFull = Prisma.PropertyOrderGetPayload<{ include: typeof orderFullInclude }>;
+
+/** 纯函数：判定电子凭证卡是否应展示「一键导航」（仅限实地看房或短租的进行中订单） */
+export function canNavigateOrder(
+  kind: "VIEWING" | "STAY",
+  viewingMode: RentalViewingMode | null | undefined,
+  status: RentalOrderStatus,
+): boolean {
+  const isOnsite = kind === "STAY" || (kind === "VIEWING" && viewingMode === "IN_PERSON");
+  if (!isOnsite) return false;
+  return status === "PENDING" || status === "CONFIRMED" || status === "CHECKED_IN";
+}
 
 export function toRentalOrderView(o: PropertyOrderFull, opts: { forMerchant?: boolean } = {}): RentalOrderView {
   let scheduleText = "";
@@ -84,6 +98,15 @@ export function toRentalOrderView(o: PropertyOrderFull, opts: { forMerchant?: bo
     remark: o.remark ?? undefined,
     rejectReason: o.rejectReason ?? undefined,
     canCancel: o.status === "PENDING" || o.status === "CONFIRMED",
+    communityAddress: formatLocationAddress({
+      cityName: o.property.city.name,
+      districtName: o.property.district.name,
+      communityName: o.property.community.name,
+      address: o.property.community.address,
+    }),
+    communityLat: o.property.community.lat,
+    communityLng: o.property.community.lng,
+    canNavigate: canNavigateOrder(o.kind, o.viewingMode, o.status),
     ...(opts.forMerchant
       ? {
           customerPhoneMasked: maskPhone(o.user?.phone),

@@ -30,17 +30,36 @@ function formatDur(sec?: number) {
 
 /** 房源库与勾选对比页：支持 Intercepting Overlay 与独立页直达，严禁列表渲染 <video> */
 export default function Listings({ mode }: { mode: "overlay" | "page" }) {
-  const router = useRouter();
   const params = useSearchParams();
+  // 按 URL 参数重挂载内层状态，确保 Next.js @overlay 复用或再次 router.push 时严格按新参数筛选
+  return <ListingsInner key={params.toString()} mode={mode} params={params} />;
+}
+
+function ListingsInner({
+  mode,
+  params,
+}: {
+  mode: "overlay" | "page";
+  params: ReturnType<typeof useSearchParams>;
+}) {
+  const router = useRouter();
   const city = params.get("city");
   const p = params.get("p");
   const urlMode = params.get("mode");
+  const urlIntent = (params.get("intent") ?? "").toUpperCase();
+  const initialCommunityId = params.get("communityId")?.trim() || "";
   const qs = buildRentalQuery({ city, p, mode: urlMode });
 
-  const initialIntent: IntentTab = urlMode === "rent" ? "RENT" : "SALE";
+  const initialIntent: IntentTab =
+    urlIntent === "SALE" || urlIntent === "RENT" || urlIntent === "ALL"
+      ? urlIntent
+      : urlMode === "rent"
+        ? "RENT"
+        : "SALE";
 
   const [intent, setIntent] = useState<IntentTab>(initialIntent);
   const [districtId, setDistrictId] = useState<string>("");
+  const [communityId, setCommunityId] = useState<string>(initialCommunityId);
   const [hasVideo, setHasVideo] = useState<boolean>(false);
   const [data, setData] = useState<RentalListingsResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string>("");
@@ -55,9 +74,22 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
     if (urlMode === "buy" || urlMode === "rent") sp.set("mode", urlMode);
     sp.set("intent", intent);
     if (districtId) sp.set("districtId", districtId);
+    if (communityId) sp.set("communityId", communityId);
     if (hasVideo) sp.set("hasVideo", "1");
     return sp.toString();
   })();
+
+  const visibleCommunities = (data?.communities ?? []).filter((c) => !districtId || c.districtId === districtId);
+
+  function selectDistrict(nextDistrictId: string) {
+    setDistrictId(nextDistrictId);
+    if (nextDistrictId && communityId) {
+      const stillMatches = (data?.communities ?? []).some(
+        (c) => c.id === communityId && c.districtId === nextDistrictId,
+      );
+      if (!stillMatches) setCommunityId("");
+    }
+  }
 
   const loading = loadedKey !== queryString;
 
@@ -76,6 +108,10 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
     api<RentalListingsResponse>(`/api/rental/listings?${queryString}`)
       .then((res) => {
         if (!alive) return;
+        // 切换租售意图后若原选中小区在新 Tab 下无在架房源，自动回退全部小区避免误入空态
+        if (communityId && !res.communities.some((c) => c.id === communityId)) {
+          setCommunityId("");
+        }
         setData(res);
         setError("");
         setLoadedKey(queryString);
@@ -89,7 +125,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
     return () => {
       alive = false;
     };
-  }, [queryString]);
+  }, [queryString, communityId]);
 
   const close = () => {
     if (mode === "overlay") {
@@ -210,7 +246,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
             <span className="h-3.5 w-px shrink-0 bg-gray-200" />
             <button
               type="button"
-              onClick={() => setDistrictId("")}
+              onClick={() => selectDistrict("")}
               className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                 districtId === ""
                   ? "border-gray-900 bg-gray-900 text-white"
@@ -223,7 +259,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
               <button
                 key={d.id}
                 type="button"
-                onClick={() => setDistrictId(d.id)}
+                onClick={() => selectDistrict(d.id)}
                 className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                   districtId === d.id
                     ? "border-gray-900 bg-gray-900 text-white"
@@ -234,6 +270,37 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
               </button>
             ))}
           </div>
+
+          {/* 小区筛选条（仅展示当前作用域有在架房源的小区，随片区联动） */}
+          {visibleCommunities.length > 0 && (
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-gray-100 px-3.5 py-2">
+              <button
+                type="button"
+                onClick={() => setCommunityId("")}
+                className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  communityId === ""
+                    ? "border-teal-700 bg-teal-700 text-white"
+                    : "border-gray-200 bg-white text-gray-600 hover:border-teal-200"
+                }`}
+              >
+                全部小区
+              </button>
+              {visibleCommunities.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setCommunityId(c.id)}
+                  className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums transition ${
+                    communityId === c.id
+                      ? "border-teal-700 bg-teal-700 text-white"
+                      : "border-gray-200 bg-white text-gray-600 hover:border-teal-200"
+                  }`}
+                >
+                  {c.name} ({c.count})
+                </button>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* 提示栏 */}
@@ -264,6 +331,7 @@ export default function Listings({ mode }: { mode: "overlay" | "page" }) {
               onClick={() => {
                 setIntent("ALL");
                 setDistrictId("");
+                setCommunityId("");
                 setHasVideo(false);
               }}
               className="mt-3 cursor-pointer rounded-full bg-teal-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"

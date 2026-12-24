@@ -478,6 +478,7 @@ model Community {
   district          District   @relation(fields: [districtId], references: [id])
   name              String
   aliases           String[]   @default([])
+  address           String     @default("")
   lat               Float
   lng               Float
   hasCentralHeating Boolean    @default(false)

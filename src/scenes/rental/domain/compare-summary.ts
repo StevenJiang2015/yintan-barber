@@ -205,17 +205,27 @@ export async function summarizeSelectedComparison(opts: {
     : false;
   const allowPaidAi = canUseLlm && quotaAllowed;
 
-  // 检索所选房源所属小区的共享 RAG 亮点（纯同城共享知识，无跨商户风险；不可用付费 AI 时跳过 Embedding）
+  // 检索所选房源所属小区的共享 RAG 亮点（仅保留标题或正文明确提及所选小区的切片，避免混入无关小区）
   const communityNames = [...new Set(compared.items.map((p) => p.communityName))];
-  const rag = await searchKnowledge(`${communityNames.join(" ")} 配套 特点 供暖`, {
+  const rag = await searchKnowledge(communityNames.join(" "), {
     sceneId: RENTAL_SCENE_ID,
     cityId: opts.cityId,
-    topK: 3,
+    topK: 6,
     skipEmbed: !allowPaidAi,
   }).catch(() => ({ grounded: false as const, topScore: 0, mode: "lexical" as const, hits: [] }));
 
   const ragTopScore = rag.topScore || null;
-  const ragHits = rag.grounded ? rag.hits : [];
+  const ragHits = rag.hits
+    .map((h) => {
+      const headingHit = communityNames.some((n) => h.heading.includes(n));
+      const contentHit = communityNames.some((n) => h.content.includes(n));
+      if (!headingHit && !contentHit) return null;
+      return { hit: h, priority: headingHit ? 2 : 1 };
+    })
+    .filter((x): x is { hit: (typeof rag.hits)[number]; priority: number } => Boolean(x))
+    .sort((a, b) => b.priority - a.priority || b.hit.score - a.hit.score)
+    .slice(0, communityNames.length)
+    .map((x) => x.hit);
   const sourcesCard: KnowledgeSourcesCardData | undefined = ragHits.length
     ? {
         type: "knowledge_sources",
