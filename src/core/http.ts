@@ -28,6 +28,60 @@ export async function parseBody<T extends z.ZodType>(req: Request, schema: T): P
   return parsed.data;
 }
 
+/**
+ * 严格 JSON 请求体解析（防绕过前端上传文件或发送超大 body / chunked 垃圾流）：
+ * - 校验 Content-Type 必须为 application/json（否则 415）
+ * - 校验 Content-Length 与流式实际读取字节数均不得超过 maxBytes（否则 413）
+ */
+export async function parseJsonBodyWithLimit<T extends z.ZodType>(
+  req: Request,
+  schema: T,
+  maxBytes: number,
+): Promise<z.infer<T>> {
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    throw fail(415, "unsupported_media_type", "仅支持 JSON 文本请求，不支持上传文件");
+  }
+  const lenHeader = req.headers.get("content-length");
+  if (lenHeader !== null) {
+    const declared = Number(lenHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw fail(413, "payload_too_large", "请求内容过大");
+    }
+  }
+  if (!req.body) {
+    throw fail(400, "bad_request", "请求体不能为空");
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw fail(413, "payload_too_large", "请求内容过大");
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(merged));
+  } catch {
+    throw fail(400, "bad_request", "JSON 格式错误");
+  }
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) throw fail(400, "bad_request", parsed.error.issues[0]?.message ?? "参数错误");
+  return parsed.data;
+}
+
 /** 统一错误处理：业务错误返回 {error, message}，未知错误记录日志 */
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A) => {

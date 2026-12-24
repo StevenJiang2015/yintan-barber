@@ -7,8 +7,10 @@ process.env.DATABASE_URL ||= "postgresql://postgres:postgres@localhost:54329/yin
 process.env.SESSION_SECRET ||= "test-session-secret-0123456789abcdef";
 process.env.TOKEN_SECRET ||= "test-token-secret-0123456789abcdef01";
 process.env.CRON_SECRET ||= "test-cron-secret";
+import { chatEnvelopeSchema } from "../src/core/agent/chat";
 import { runToolLoop, TurnTimeoutError, type StreamFactory, type Turn } from "../src/core/agent/runner";
 import { defineTool, GENERIC_TOOL_ERROR, MAX_TOOL_RESULT_CHARS, ToolError, type ToolDef } from "../src/core/agent/tool";
+import { HttpError, parseJsonBodyWithLimit } from "../src/core/http";
 import { haircutTools } from "../src/scenes/haircut/tools";
 
 // 离线回归：用脚本化的“假模型”回放每一轮输出，验证工具循环的调度、纠错、收尾与脱敏行为，不依赖真实 LLM 与数据库。
@@ -255,4 +257,65 @@ test("理发工具：会写草稿的 searchStyles / checkAvailability 为 draft�
   assert.equal(kind("checkAvailability"), "draft");
   assert.equal(kind("getShopInfo"), "read");
   assert.equal(kind("prepareBooking"), "propose");
+});
+
+test("对话入口安全：拦截非 JSON 文件上传、超限请求体（含无 Content-Length 流）、未知字段及超量 scope 键", async () => {
+  const multipart = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "multipart/form-data; boundary=---abc" },
+    body: "---abc",
+  });
+  await assert.rejects(
+    () => parseJsonBodyWithLimit(multipart, chatEnvelopeSchema, 16 * 1024),
+    (err) => err instanceof HttpError && err.status === 415,
+  );
+
+  const oversized = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": String(20 * 1024) },
+    body: JSON.stringify({ text: "hi" }),
+  });
+  await assert.rejects(
+    () => parseJsonBodyWithLimit(oversized, chatEnvelopeSchema, 16 * 1024),
+    (err) => err instanceof HttpError && err.status === 413,
+  );
+
+  const streamedBig = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "a".repeat(500) }),
+  });
+  await assert.rejects(
+    () => parseJsonBodyWithLimit(streamedBig, chatEnvelopeSchema, 128),
+    (err) => err instanceof HttpError && err.status === 413,
+  );
+
+  const extraField = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "你好", file: "base64..." }),
+  });
+  await assert.rejects(
+    () => parseJsonBodyWithLimit(extraField, chatEnvelopeSchema, 16 * 1024),
+    (err) => err instanceof HttpError && err.status === 400,
+  );
+
+  const tooManyScopeKeys = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, "v"]));
+  const badScope = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "你好", scope: tooManyScopeKeys }),
+  });
+  await assert.rejects(
+    () => parseJsonBodyWithLimit(badScope, chatEnvelopeSchema, 16 * 1024),
+    (err) => err instanceof HttpError && err.status === 400,
+  );
+
+  const ok = new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify({ scene: "rental", scope: { p: "provider-1" }, text: "推荐两居" }),
+  });
+  const parsed = await parseJsonBodyWithLimit(ok, chatEnvelopeSchema, 16 * 1024);
+  assert.equal(parsed.text, "推荐两居");
 });

@@ -14,12 +14,17 @@ import { runSceneAction, runSceneTextWithMeta, type RunMeta } from "./runner";
 // 与场景无关的对话管线：
 // 跨实例限流 → 内容安全 → 作用域解析 → 动作校验 → 用户消息入库 → 运行场景 → 流式输出 → 槽位/回复/AgentTrace 入库 + 异步摘要。
 
-export const chatEnvelopeSchema = z.object({
-  scene: z.string().optional(),
-  scope: z.record(z.string(), z.string().max(128)).optional(),
-  text: z.string().trim().min(1).max(300).optional(),
-  action: z.unknown().optional(),
-});
+export const chatEnvelopeSchema = z
+  .object({
+    scene: z.string().max(64).optional(),
+    scope: z
+      .record(z.string().max(64), z.string().max(128))
+      .refine((obj) => Object.keys(obj).length <= 10, "scope 参数过多")
+      .optional(),
+    text: z.string().trim().min(1).max(300).optional(),
+    action: z.unknown().optional(),
+  })
+  .strict();
 export type ChatEnvelope = z.infer<typeof chatEnvelopeSchema>;
 
 export type HandleChatOptions = {
