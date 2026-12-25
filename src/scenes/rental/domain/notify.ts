@@ -1,4 +1,4 @@
-import { deliver, type Recipient } from "@/core/adapters/notifier";
+import { deliver, type NotifyChannel, type Recipient } from "@/core/adapters/notifier";
 import type { TemplateMessage } from "@/core/adapters/wechat";
 import { appendEventForUser } from "@/core/conversation";
 import { db } from "@/core/db";
@@ -17,6 +17,13 @@ export type RentalNotifyEvent =
   | "order_cancel"
   | "order_expire";
 
+export type RentalNotifySpec = {
+  target: "user" | "merchant";
+  channel: NotifyChannel;
+  to: Recipient;
+  message: TemplateMessage;
+};
+
 export type RentalOrderForNotify = {
   id: string;
   orderNo: string;
@@ -32,15 +39,13 @@ export type RentalOrderForNotify = {
   rejectReason: string | null;
   scopeKey: string;
   providerId: string;
-  handledByMemberId?: string | null;
-  staff?: { memberId: string | null } | null;
+  staff?: { name: string } | null;
   user: { openid: string | null; phone: string | null };
   property: { title: string; community: { name: string } };
   provider: {
     name: string;
     phone: string | null;
     wecomWebhook: string | null;
-    members: Array<{ id?: string; openid: string | null; role: "OWNER" | "STAFF" }>;
   };
 };
 
@@ -58,115 +63,153 @@ function formatScheduleSummary(o: RentalOrderForNotify): string {
   return "待确认时段";
 }
 
-/** 纯函数：生成房产预约/租房通知对象与多通道投递规格（便于零数据库单测） */
-export function buildRentalNotification(
+function userLink(baseUrl: string, o: RentalOrderForNotify): string {
+  return o.scopeKey.startsWith("provider:")
+    ? `${baseUrl}/rental?p=${encodeURIComponent(o.providerId)}`
+    : `${baseUrl}/rental`;
+}
+
+/**
+ * 纯函数：生成买卖看房外部通知投递规格（严格单通道、零兜底）：
+ * - 租房单（STAY）暂不发外部通知，直接返回 []；
+ * - C 端用户仅走微信模板消息（channel: "wechat"，仅传 user.openid）；
+ * - B 端顾问仅走企业微信群机器人（channel: "wecom"，仅传 provider.wecomWebhook）。
+ */
+export function buildRentalNotifications(
   event: RentalNotifyEvent,
   o: RentalOrderForNotify,
   urls: { baseUrl: string; merchantUrl: string },
   maskedCustomerPhone?: string,
   actor?: string,
-): { to: Recipient; message: TemplateMessage; allChannels?: boolean } {
+): RentalNotifySpec[] {
+  if (o.kind !== "VIEWING") return [];
+
   const schedule = formatScheduleSummary(o);
-  const kindLabel =
-    o.kind === "STAY" ? "按天租房意向" : o.intent === "RENT" ? "租前看房预约" : "买卖看房预约";
+  const kindLabel = o.intent === "RENT" ? "租前看房预约" : "买卖看房预约";
   const pricePart = o.estPriceCents ? `｜预估 ${fmtPrice(o.estPriceCents)}` : "";
   const remarkPart = o.remark ? `｜备注：${o.remark}` : "";
+  const staffPart = o.staff?.name ? `｜顾问 ${o.staff.name}` : "";
+  const userUrl = userLink(urls.baseUrl, o);
 
-  const userUrl = o.scopeKey.startsWith("provider:")
-    ? `${urls.baseUrl}/rental?p=${encodeURIComponent(o.providerId)}`
-    : `${urls.baseUrl}/rental`;
-
-  const user: Recipient = { openid: o.user.openid, phone: o.user.phone };
-  const ownerOpenid =
-    o.provider.members.find((m) => m.role === "OWNER" && m.openid)?.openid ??
-    o.provider.members.find((m) => m.openid)?.openid ??
-    null;
-  const merchant: Recipient = {
-    openid: ownerOpenid,
-    phone: o.provider.phone,
-    wecomWebhook: o.provider.wecomWebhook,
-  };
+  const userTo: Recipient = { openid: o.user.openid };
+  const merchantTo: Recipient = { wecomWebhook: o.provider.wecomWebhook };
 
   switch (event) {
     case "order_submitted":
-      return {
-        to: merchant,
-        allChannels: true,
-        message: {
-          title: `🏠 新${kindLabel}待确认（#${o.orderNo}）`,
-          detail: `${o.property.community.name} · ${o.property.title}｜${schedule}｜${o.guests}人${pricePart}｜客户 ${maskedCustomerPhone ?? "未留手机"}${remarkPart}`,
-          remark: "点此直达商户工作台一键确认或婉拒",
-          url: urls.merchantUrl,
+      return [
+        {
+          target: "merchant",
+          channel: "wecom",
+          to: merchantTo,
+          message: {
+            title: `🏠 新${kindLabel}待确认（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}｜${schedule}${staffPart}｜${o.guests}人${pricePart}｜客户 ${maskedCustomerPhone ?? "未留手机"}${remarkPart}`,
+            remark: "点此直达商户工作台一键确认或婉拒",
+            url: urls.merchantUrl,
+          },
         },
-      };
+      ];
 
     case "order_remark_updated":
-      return {
-        to: merchant,
-        allChannels: true,
-        message: {
-          title: `📝 客户补充了${kindLabel}备注（#${o.orderNo}）`,
-          detail: `${o.property.community.name} · ${o.property.title}｜${schedule}${remarkPart}`,
-          remark: "点此直达商户工作台查看最新备注",
-          url: urls.merchantUrl,
+      return [
+        {
+          target: "merchant",
+          channel: "wecom",
+          to: merchantTo,
+          message: {
+            title: `📝 客户补充了${kindLabel}备注（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}｜${schedule}${staffPart}${remarkPart}`,
+            remark: "点此直达商户工作台查看最新备注",
+            url: urls.merchantUrl,
+          },
         },
-      };
+      ];
 
     case "order_cancel":
       if (actor === "merchant") {
-        return {
-          to: user,
-          message: {
-            title: `⚠️ 商户已取消${kindLabel}（#${o.orderNo}）`,
-            detail: `商户「${o.provider.name}」已取消：${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}`,
-            remark: o.provider.phone ? `如有疑问请联系顾问 ${o.provider.phone}` : "点击重新选择其他房源或时段",
-            url: userUrl,
+        return [
+          {
+            target: "user",
+            channel: "wechat",
+            to: userTo,
+            message: {
+              title: `⚠️ 商户已取消${kindLabel}（#${o.orderNo}）`,
+              detail: `商户「${o.provider.name}」已取消：${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}`,
+              remark: o.provider.phone ? `如有疑问请联系顾问 ${o.provider.phone}` : "点击重新选择其他房源或时段",
+              url: userUrl,
+            },
           },
-        };
+        ];
       }
-      return {
-        to: merchant,
-        allChannels: true,
-        message: {
-          title: `ℹ️ 客户已取消${kindLabel}（#${o.orderNo}）`,
-          detail: `${o.property.community.name} · ${o.property.title}｜原时段 ${schedule} 已释放`,
-          remark: "查看详情",
-          url: urls.merchantUrl,
+      return [
+        {
+          target: "merchant",
+          channel: "wecom",
+          to: merchantTo,
+          message: {
+            title: `ℹ️ 客户已取消${kindLabel}（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}${staffPart} 已释放`,
+            remark: "查看详情",
+            url: urls.merchantUrl,
+          },
         },
-      };
+      ];
 
     case "order_confirm":
-      return {
-        to: user,
-        message: {
-          title: `✅ ${kindLabel}已确认（#${o.orderNo}）`,
-          detail: `商户「${o.provider.name}」已确认：${o.property.community.name} · ${o.property.title}｜${schedule}${pricePart}`,
-          remark: o.provider.phone ? `顾问电话 ${o.provider.phone}，点击查看详情` : "点击返回对话查看详情",
-          url: userUrl,
+      return [
+        {
+          target: "user",
+          channel: "wechat",
+          to: userTo,
+          message: {
+            title: `✅ ${kindLabel}已确认（#${o.orderNo}）`,
+            detail: `商户「${o.provider.name}」已确认：${o.property.community.name} · ${o.property.title}｜${schedule}${pricePart}`,
+            remark: o.provider.phone ? `顾问电话 ${o.provider.phone}，点击查看详情` : "点击返回对话查看详情",
+            url: userUrl,
+          },
         },
-      };
+      ];
 
     case "order_reject":
-      return {
-        to: user,
-        message: {
-          title: `⚠️ 商户未能接单（#${o.orderNo}）`,
-          detail: `${o.property.community.name} · ${o.property.title}${o.rejectReason ? `｜原因：${o.rejectReason}` : ""}`,
-          remark: "点击换个时段或对比其他备选好房",
-          url: userUrl,
+      return [
+        {
+          target: "user",
+          channel: "wechat",
+          to: userTo,
+          message: {
+            title: `⚠️ 商户未能接单（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}${o.rejectReason ? `｜原因：${o.rejectReason}` : ""}`,
+            remark: "点击换个时段或对比其他备选好房",
+            url: userUrl,
+          },
         },
-      };
+      ];
 
     case "order_expire":
-      return {
-        to: user,
-        message: {
-          title: `⏳ ${kindLabel}超时未确认已释放（#${o.orderNo}）`,
-          detail: `${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}`,
-          remark: "如需看房/订房可点此重新预约",
-          url: userUrl,
+      return [
+        {
+          target: "user",
+          channel: "wechat",
+          to: userTo,
+          message: {
+            title: `⏳ ${kindLabel}超时未确认已释放（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}`,
+            remark: "如需看房可点此重新预约",
+            url: userUrl,
+          },
         },
-      };
+        {
+          target: "merchant",
+          channel: "wecom",
+          to: merchantTo,
+          message: {
+            title: `⏳ ${kindLabel}超时未确认已释放（#${o.orderNo}）`,
+            detail: `${o.property.community.name} · ${o.property.title}｜原时段 ${schedule}${staffPart}｜客户 ${maskedCustomerPhone ?? "未留手机"}`,
+            remark: "该预约已自动释放，点此打开工作台查看",
+            url: urls.merchantUrl,
+          },
+        },
+      ];
   }
 }
 
@@ -188,43 +231,26 @@ export function isValidRentalNotifyEvent(eventRaw: string): eventRaw is RentalNo
   return VALID_EVENTS.has(eventRaw);
 }
 
-/** 优先匹配接单成员或绑定顾问的 openid，回退 OWNER 或首个已绑定成员 */
-function pickMerchantOpenid(o: RentalOrderForNotify): string | null {
-  const members = o.provider.members;
-  if (o.handledByMemberId) {
-    const byHandler = members.find((m) => m.id === o.handledByMemberId && m.openid)?.openid;
-    if (byHandler) return byHandler;
-  }
-  if (o.staff?.memberId) {
-    const byStaff = members.find((m) => m.id === o.staff?.memberId && m.openid)?.openid;
-    if (byStaff) return byStaff;
-  }
-  return (
-    members.find((m) => m.role === "OWNER" && m.openid)?.openid ??
-    members.find((m) => m.openid)?.openid ??
-    null
-  );
-}
-
-/** 纯函数：生成看房前 2 小时双向提醒（C 端站内+外部通道 / B 端全通道） */
+/** 纯函数：生成看房前 2 小时双向提醒（C 端站内+微信模板 / B 端企微群，严格单通道零兜底） */
 export function buildViewingRemindNotifications(
   o: RentalOrderForNotify,
   urls: { baseUrl: string; merchantUrl: string },
   maskedCustomerPhone?: string,
 ): {
-  user: { to: Recipient; message: TemplateMessage; noticeText: string };
-  merchant: { to: Recipient; message: TemplateMessage; allChannels: true };
+  user: RentalNotifySpec & { noticeText: string };
+  merchant: RentalNotifySpec;
 } {
   const schedule = formatScheduleSummary(o);
-  const userUrl = o.scopeKey.startsWith("provider:")
-    ? `${urls.baseUrl}/rental?p=${encodeURIComponent(o.providerId)}`
-    : `${urls.baseUrl}/rental`;
+  const userUrl = userLink(urls.baseUrl, o);
   const contactNote = o.provider.phone ? `，顾问电话 ${o.provider.phone}` : "";
+  const staffPart = o.staff?.name ? `｜顾问 ${o.staff.name}` : "";
   const noticeText = `⏰ 提醒：您预约的看房（${o.property.community.name} · ${o.property.title}）将于 ${schedule} 开始${contactNote}。`;
 
   return {
     user: {
-      to: { openid: o.user.openid, phone: o.user.phone },
+      target: "user",
+      channel: "wechat",
+      to: { openid: o.user.openid },
       noticeText,
       message: {
         title: `⏰ 看房前 2 小时提醒（#${o.orderNo}）`,
@@ -234,15 +260,12 @@ export function buildViewingRemindNotifications(
       },
     },
     merchant: {
-      to: {
-        openid: pickMerchantOpenid(o),
-        phone: o.provider.phone,
-        wecomWebhook: o.provider.wecomWebhook,
-      },
-      allChannels: true,
+      target: "merchant",
+      channel: "wecom",
+      to: { wecomWebhook: o.provider.wecomWebhook },
       message: {
         title: `⏰ 带看前 2 小时提醒（#${o.orderNo}）`,
-        detail: `${o.property.community.name} · ${o.property.title}｜${schedule}｜客户 ${maskedCustomerPhone ?? "未留手机"}${o.remark ? `｜备注：${o.remark}` : ""}`,
+        detail: `${o.property.community.name} · ${o.property.title}｜${schedule}${staffPart}｜客户 ${maskedCustomerPhone ?? "未留手机"}${o.remark ? `｜备注：${o.remark}` : ""}`,
         remark: "请提前联系客户确认，点此打开工作台",
         url: urls.merchantUrl,
       },
@@ -273,8 +296,7 @@ export async function notifyViewingReminder(orderId: string): Promise<{ sent: bo
       rejectReason: true,
       scopeKey: true,
       providerId: true,
-      handledByMemberId: true,
-      staff: { select: { memberId: true } },
+      staff: { select: { name: true } },
       user: { select: { openid: true, phone: true } },
       property: { select: { title: true, community: { select: { name: true } } } },
       provider: {
@@ -282,11 +304,6 @@ export async function notifyViewingReminder(orderId: string): Promise<{ sent: bo
           name: true,
           phone: true,
           wecomWebhook: true,
-          members: {
-            where: { active: true },
-            select: { id: true, openid: true, role: true },
-            orderBy: { createdAt: "asc" },
-          },
         },
       },
     },
@@ -310,15 +327,15 @@ export async function notifyViewingReminder(orderId: string): Promise<{ sent: bo
     order.scopeKey,
   );
   await Promise.all([
-    deliver("rental.viewing_remind.user", spec.user.to, spec.user.message),
+    deliver("rental.viewing_remind.user", spec.user.to, spec.user.message, { channel: spec.user.channel }),
     deliver("rental.viewing_remind.merchant", spec.merchant.to, spec.merchant.message, {
-      allChannels: spec.merchant.allChannels,
+      channel: spec.merchant.channel,
     }),
   ]);
   return { sent: true };
 }
 
-/** 读取房产意向单并经由核心多通道适配器投递（支持企微群机器人 Webhook、微信模板消息、阿里云短信） */
+/** 读取看房预约并经由单通道适配器投递（C 端微信模板消息 / B 端企业微信群机器人） */
 export async function notifyRentalOrder(eventRaw: string, orderId: string, actor?: string): Promise<void> {
   if (!orderId || !isValidRentalNotifyEvent(eventRaw)) return;
   const event = eventRaw;
@@ -340,6 +357,7 @@ export async function notifyRentalOrder(eventRaw: string, orderId: string, actor
       rejectReason: true,
       scopeKey: true,
       providerId: true,
+      staff: { select: { name: true } },
       user: { select: { openid: true, phone: true } },
       property: { select: { title: true, community: { select: { name: true } } } },
       provider: {
@@ -347,24 +365,28 @@ export async function notifyRentalOrder(eventRaw: string, orderId: string, actor
           name: true,
           phone: true,
           wecomWebhook: true,
-          members: {
-            where: { active: true },
-            select: { openid: true, role: true },
-            orderBy: { createdAt: "asc" },
-          },
         },
       },
     },
   });
-  if (!order) return;
+  if (!order || order.kind !== "VIEWING") return;
 
   const merchantUrl = await rentalMerchantOrderLink(order.id, order.providerId);
-  const spec = buildRentalNotification(
+  const specs = buildRentalNotifications(
     event,
     order,
     { baseUrl: env().baseUrl, merchantUrl },
     maskPhone(order.user.phone),
     actor,
   );
-  await deliver(`rental.${event}`, spec.to, spec.message, { allChannels: spec.allChannels });
+  await Promise.all(
+    specs.map((spec) =>
+      deliver(
+        specs.length > 1 ? `rental.${event}.${spec.target}` : `rental.${event}`,
+        spec.to,
+        spec.message,
+        { channel: spec.channel },
+      ),
+    ),
+  );
 }

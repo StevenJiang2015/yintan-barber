@@ -95,19 +95,30 @@ export async function createSceneQrCode(sceneStr: string): Promise<SceneQrCode> 
 
 export type TemplateMessage = { title: string; detail: string; remark?: string; url: string };
 
+type ResolvedTemplate = { templateId: string; data: Record<string, { value: string }> };
+
 /**
- * 发送模板消息。测试号使用一个通用自定义模板（title/detail/remark 三个字段）；
- * 正式服务号只能从类目模板库选用，上线时在 toTemplateData 中按事件映射到具体模板与字段。
+ * 按事件解析微信模板 ID 与字段映射。
+ * 当前默认走测试号通用模板 WECHAT_TPL_GENERIC（title/detail/remark）；
+ * 正式服务号模板过审后，只需在此处按 event 增加映射与 env 变量，无需改动业务层代码。
  */
-export async function sendTemplate(openid: string, msg: TemplateMessage): Promise<void> {
-  const e = env();
-  const templateId = e.WECHAT_TPL_GENERIC;
+function resolveTemplate(event: string | undefined, msg: TemplateMessage): ResolvedTemplate {
+  void event;
+  const templateId = env().WECHAT_TPL_GENERIC;
   if (!templateId) throw new Error("未配置 WECHAT_TPL_GENERIC");
+  return { templateId, data: toTemplateData(msg) };
+}
+
+/**
+ * 发送微信模板消息。
+ */
+export async function sendTemplate(openid: string, msg: TemplateMessage, event?: string): Promise<void> {
+  const { templateId, data } = resolveTemplate(event, msg);
   const token = await getAccessToken();
   const res = await fetch(`${API}/cgi-bin/message/template/send?access_token=${token}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ touser: openid, template_id: templateId, url: msg.url, data: toTemplateData(msg) }),
+    body: JSON.stringify({ touser: openid, template_id: templateId, url: msg.url, data }),
     signal: AbortSignal.timeout(10_000),
   });
   const json = (await res.json()) as { errcode?: number; errmsg?: string };

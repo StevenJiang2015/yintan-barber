@@ -3,19 +3,50 @@ import { env } from "../env";
 import { sendNotifySms } from "./sms";
 import { sendTemplate, wechatEnabled, type TemplateMessage } from "./wechat";
 
-// 通知内容抽象为 {event, message}，由各通道适配器映射。用户：模板消息优先，失败或无 openid 时短信兜底；
-// 店主：模板消息 + 短信 + 企业微信群机器人（如配置）同时发送。
+// 通知投递适配器：
+// - 支持显式指定单通道（opts.channel = "wechat" | "wecom"），严格单通道、不做兜底；
+// - 默认禁用通知短信（SMS 仅用于 C 端验证码，防止误扣费），仅当显式传入 opts.allowSms: true 才允许发送通知短信。
 export type Recipient = { openid?: string | null; phone?: string | null; wecomWebhook?: string | null };
+export type NotifyChannel = "wechat" | "wecom";
+export type DeliverOptions = {
+  /** 显式单通道：仅投递指定通道，不做跨通道兜底 */
+  channel?: NotifyChannel;
+  /** 兼容历史调用：同时投递所有可用通道（受 allowSms 控制） */
+  allChannels?: boolean;
+  /** 默认 false：通知场景禁止误发短信产生费用 */
+  allowSms?: boolean;
+};
 
-export async function deliver(event: string, to: Recipient, msg: TemplateMessage, opts: { allChannels?: boolean } = {}) {
+export async function deliver(event: string, to: Recipient, msg: TemplateMessage, opts: DeliverOptions = {}) {
   const text = `${msg.title}｜${msg.detail}${msg.remark ? `｜${msg.remark}` : ""} ${msg.url}`;
   let delivered = false;
   const errors: string[] = [];
 
-  if (wechatEnabled() && to.openid) {
-    delivered = await attempt("wechat", to.openid, event, text, () => sendTemplate(to.openid!, msg), errors);
+  if (opts.channel === "wechat") {
+    if (wechatEnabled() && to.openid) {
+      delivered = await attempt("wechat", to.openid, event, text, () => sendTemplate(to.openid!, msg, event), errors);
+    }
+    if (!delivered) {
+      await log("log", to.openid ?? "unknown", event, text, env().demo, errors.join("; ") || "no wechat channel");
+    }
+    return;
   }
-  if ((!delivered || opts.allChannels) && to.phone) {
+
+  if (opts.channel === "wecom") {
+    if (to.wecomWebhook) {
+      const hook = to.wecomWebhook;
+      delivered = await attempt("wecom", "webhook", event, text, () => postWecom(hook, text), errors);
+    }
+    if (!delivered) {
+      await log("log", "webhook", event, text, env().demo, errors.join("; ") || "no wecom channel");
+    }
+    return;
+  }
+
+  if (wechatEnabled() && to.openid) {
+    delivered = await attempt("wechat", to.openid, event, text, () => sendTemplate(to.openid!, msg, event), errors);
+  }
+  if (opts.allowSms && (!delivered || opts.allChannels) && to.phone) {
     delivered = (await attempt("sms", to.phone, event, text, () => sendNotifySms(to.phone!, text), errors)) || delivered;
   }
   if (opts.allChannels && to.wecomWebhook) {
@@ -23,8 +54,8 @@ export async function deliver(event: string, to: Recipient, msg: TemplateMessage
     delivered = (await attempt("wecom", "webhook", event, text, () => postWecom(hook, text), errors)) || delivered;
   }
   if (!delivered) {
-    // 没有任何可用通道（例如匿名用户未绑定手机）：记录日志，用户仍可在对话页看到状态通知
-    await log("log", to.openid ?? to.phone ?? "unknown", event, text, env().demo, errors.join("; ") || "no channel");
+    // 没有任何可用通道：仅记录日志（不回退短信）
+    await log("log", to.openid ?? to.wecomWebhook ?? "unknown", event, text, env().demo, errors.join("; ") || "no channel");
   }
 }
 

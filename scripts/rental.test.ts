@@ -18,7 +18,7 @@ import { createRentalBlock } from "../src/scenes/rental/domain/availability";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
 import { discoverProperties } from "../src/scenes/rental/domain/discovery";
 import {
-  buildRentalNotification,
+  buildRentalNotifications,
   buildViewingRemindNotifications,
   isValidRentalNotifyEvent,
   notifyViewingReminder,
@@ -384,94 +384,88 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
     rejectReason: null,
     scopeKey: "provider:provider-yintan-haian",
     providerId: "provider-yintan-haian",
+    staff: { name: "林顾问" },
     user: { openid: "wx_user_1", phone: "13800138000" },
     property: { title: "海景花园南北两居", community: { name: "海景花园" } },
     provider: {
       name: "银滩海岸置业",
       phone: "13911112222",
       wecomWebhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo",
-      members: [
-        { openid: "wx_staff_1", role: "STAFF" as const },
-        { openid: "wx_owner_1", role: "OWNER" as const },
-      ],
     },
   };
+  const urls = { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" };
 
-  const submitted = buildRentalNotification(
-    "order_submitted",
-    sampleOrder,
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
-    "138****8000",
-  );
-  assert.equal(submitted.allChannels, true);
-  assert.equal(submitted.to.openid, "wx_owner_1");
+  // 1. B 端提交：严格单通道 wecom，不带 openid / phone，文案含顾问名与脱敏手机
+  const [submitted] = buildRentalNotifications("order_submitted", sampleOrder, urls, "138****8000");
+  assert.equal(submitted.target, "merchant");
+  assert.equal(submitted.channel, "wecom");
   assert.equal(submitted.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.equal(submitted.to.openid, undefined);
+  assert.equal(submitted.to.phone, undefined);
   assert.ok(submitted.message.detail.includes("138****8000"));
-  assert.equal(submitted.message.url, "https://yintan.example.com/rental?m=ord_1&t=sig");
+  assert.ok(submitted.message.detail.includes("林顾问"));
+  assert.equal(submitted.message.url, urls.merchantUrl);
 
-  const confirmed = buildRentalNotification(
-    "order_confirm",
-    sampleOrder,
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
-    "138****8000",
-  );
+  // 2. C 端确认：严格单通道 wechat，不带 phone
+  const [confirmed] = buildRentalNotifications("order_confirm", sampleOrder, urls, "138****8000");
+  assert.equal(confirmed.target, "user");
+  assert.equal(confirmed.channel, "wechat");
   assert.equal(confirmed.to.openid, "wx_user_1");
+  assert.equal(confirmed.to.phone, undefined);
   assert.equal(confirmed.message.url, "https://yintan.example.com/rental?p=provider-yintan-haian");
 
-  const userCanceled = buildRentalNotification(
-    "order_cancel",
-    sampleOrder,
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
-    "138****8000",
-    "user",
-  );
-  assert.equal(userCanceled.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
-  assert.equal(userCanceled.allChannels, true);
+  // 3. 客户取消 -> 仅企微群；商户取消 -> 仅 C 端微信模板
+  const [userCanceled] = buildRentalNotifications("order_cancel", sampleOrder, urls, "138****8000", "user");
+  assert.equal(userCanceled.target, "merchant");
+  assert.equal(userCanceled.channel, "wecom");
+  assert.equal(userCanceled.to.openid, undefined);
+  assert.equal(userCanceled.to.phone, undefined);
 
-  const merchantCanceled = buildRentalNotification(
-    "order_cancel",
-    sampleOrder,
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
-    "138****8000",
-    "merchant",
-  );
+  const [merchantCanceled] = buildRentalNotifications("order_cancel", sampleOrder, urls, "138****8000", "merchant");
+  assert.equal(merchantCanceled.target, "user");
+  assert.equal(merchantCanceled.channel, "wechat");
   assert.equal(merchantCanceled.to.openid, "wx_user_1");
-  assert.equal(merchantCanceled.allChannels, undefined);
+  assert.equal(merchantCanceled.to.phone, undefined);
 
+  // 4. 修改/补充备注 -> 白名单校验通过，仅企微群
   assert.equal(isValidRentalNotifyEvent("order_remark_updated"), true, "order_remark_updated 必须在 VALID_EVENTS 白名单内");
   assert.equal(isValidRentalNotifyEvent("unknown_event"), false);
 
-  const remarkUpdated = buildRentalNotification(
+  const [remarkUpdated] = buildRentalNotifications(
     "order_remark_updated",
     { ...sampleOrder, remark: "希望下午三点后看房" },
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    urls,
   );
+  assert.equal(remarkUpdated.target, "merchant");
+  assert.equal(remarkUpdated.channel, "wecom");
   assert.equal(remarkUpdated.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
-  assert.equal(remarkUpdated.allChannels, true);
   assert.ok(remarkUpdated.message.detail.includes("希望下午三点后看房"));
 
-  const remindSpec = buildViewingRemindNotifications(
-    {
-      ...sampleOrder,
-      handledByMemberId: "mem_staff_1",
-      staff: { memberId: "mem_staff_2" },
-      provider: {
-        ...sampleOrder.provider,
-        members: [
-          { id: "mem_owner", openid: "wx_owner_1", role: "OWNER" },
-          { id: "mem_staff_1", openid: "wx_staff_1", role: "STAFF" },
-          { id: "mem_staff_2", openid: "wx_staff_2", role: "STAFF" },
-        ],
-      },
-    },
-    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
-    "138****8000",
-  );
+  // 5. 待确认超时释放 -> 双端（C 端 wechat + B 端 wecom）
+  const expiredSpecs = buildRentalNotifications("order_expire", sampleOrder, urls, "138****8000");
+  assert.equal(expiredSpecs.length, 2, "order_expire 应同时通知 C 端与 B 端");
+  assert.equal(expiredSpecs[0].target, "user");
+  assert.equal(expiredSpecs[0].channel, "wechat");
+  assert.equal(expiredSpecs[0].to.openid, "wx_user_1");
+  assert.equal(expiredSpecs[1].target, "merchant");
+  assert.equal(expiredSpecs[1].channel, "wecom");
+  assert.equal(expiredSpecs[1].to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+
+  // 6. 租房单（STAY）暂不发外部通知
+  const staySpecs = buildRentalNotifications("order_submitted", { ...sampleOrder, kind: "STAY" as const }, urls);
+  assert.deepEqual(staySpecs, [], "STAY 订单应跳过外部通知");
+
+  // 7. 看房前 2 小时双向提醒：C 端严格 wechat，B 端严格 wecom（含顾问姓名）
+  const remindSpec = buildViewingRemindNotifications(sampleOrder, urls, "138****8000");
+  assert.equal(remindSpec.user.channel, "wechat");
   assert.equal(remindSpec.user.to.openid, "wx_user_1");
+  assert.equal(remindSpec.user.to.phone, undefined);
   assert.ok(remindSpec.user.message.title.includes("2 小时提醒"));
-  assert.equal(remindSpec.merchant.allChannels, true);
-  assert.equal(remindSpec.merchant.to.openid, "wx_staff_1", "应优先推给接单成员 handledByMemberId 对应的 openid");
+  assert.equal(remindSpec.merchant.channel, "wecom");
   assert.equal(remindSpec.merchant.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.equal(remindSpec.merchant.to.openid, undefined);
+  assert.equal(remindSpec.merchant.to.phone, undefined);
+  assert.ok(remindSpec.merchant.message.detail.includes("林顾问"));
   assert.ok(remindSpec.merchant.message.detail.includes("138****8000"));
 });
 
@@ -531,9 +525,10 @@ test("看房前 2 小时双向提醒：确认入队、仅 CONFIRMED 发送、取
     assert.deepEqual(sent, { sent: true });
     const logs = await db.notifyLog.findMany({
       where: { event: { in: ["rental.viewing_remind.user", "rental.viewing_remind.merchant"] }, content: { contains: order.orderNo } },
-      select: { event: true },
+      select: { event: true, channel: true },
     });
     assert.equal(logs.length, 2, "应同时记录 user 与 merchant 两条提醒投递日志");
+    assert.ok(logs.every((l) => l.channel !== "sms"), "看房提醒绝不能回退发送短信");
 
     // 取消订单后应自动撤销尚未执行的 rental.remind_viewing 任务
     await transitionPropertyOrder({ orderId: order.id, action: "cancel", actor: "user" });
