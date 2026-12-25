@@ -27,11 +27,11 @@ const DEFAULT_SUGGESTIONS = [
 
 function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<RentalBootstrapData>) {
   const title = data.scopeProvider
-    ? `${data.scopeProvider.name} · 专属找房`
+    ? `${data.scopeProvider.name}`
     : `${data.city.name} · 旅居看房/租房 AI`;
 
   const subtitle = data.scopeProvider
-    ? data.scopeProvider.intro || "私域专属房源 · 看房带看与按天租房一站直达"
+    ? data.scopeProvider.intro || "私域专属房源 · 一站直达"
     : `同城聚合 · 共 ${data.totalProperties} 套核实房源 · 先租后买/一问即对比`;
 
   const listingsHref = `/rental/listings${buildRentalQuery({
