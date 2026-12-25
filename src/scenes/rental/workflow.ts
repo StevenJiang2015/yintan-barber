@@ -97,7 +97,7 @@ const rentalWorkflowSpec: WorkflowSpec<
       await cancelJobs(tx, { types: [`${RENTAL_SCENE_ID}.expire_order`], payloadKey: "orderId", value: updated.id });
     } else if (action === "cancel" || action === "reject" || action === "complete") {
       await cancelJobs(tx, {
-        types: [`${RENTAL_SCENE_ID}.expire_order`, `${RENTAL_SCENE_ID}.auto_complete`],
+        types: [`${RENTAL_SCENE_ID}.expire_order`, `${RENTAL_SCENE_ID}.auto_complete`, `${RENTAL_SCENE_ID}.remind_viewing`],
         payloadKey: "orderId",
         value: updated.id,
       });
@@ -107,6 +107,12 @@ const rentalWorkflowSpec: WorkflowSpec<
     if (action === "confirm" && updated.kind === "VIEWING" && updated.endAt) {
       const runAt = new Date(Math.max(updated.endAt.getTime(), Date.now()) + 2 * 3600_000);
       await enqueue(tx, `${RENTAL_SCENE_ID}.auto_complete`, { orderId: updated.id }, runAt);
+      if (updated.startAt) {
+        const remindAt = new Date(updated.startAt.getTime() - 2 * 3600_000);
+        if (remindAt.getTime() > Date.now()) {
+          await enqueue(tx, `${RENTAL_SCENE_ID}.remind_viewing`, { orderId: updated.id }, remindAt);
+        }
+      }
     } else if (action === "check_in" && updated.kind === "STAY" && updated.checkOut) {
       const nextDay = parseIsoDateUtc(addIsoDays(formatIsoDateUtc(updated.checkOut), 1));
       const runAt = new Date(Math.max(nextDay.getTime(), Date.now() + 2 * 3600_000));

@@ -1,9 +1,11 @@
 import { deliver, type Recipient } from "@/core/adapters/notifier";
 import type { TemplateMessage } from "@/core/adapters/wechat";
+import { appendEventForUser } from "@/core/conversation";
 import { db } from "@/core/db";
 import { env } from "@/core/env";
 import { maskPhone } from "@/core/phone";
 import { fmtDateTime, fmtPrice } from "@/core/time";
+import { RENTAL_SCENE_ID, type RentalMessageCard } from "../cards";
 import { diffIsoDays, formatIsoDateUtc } from "./config";
 import { signRentalMerchantLink } from "./tokens";
 
@@ -30,13 +32,15 @@ export type RentalOrderForNotify = {
   rejectReason: string | null;
   scopeKey: string;
   providerId: string;
+  handledByMemberId?: string | null;
+  staff?: { memberId: string | null } | null;
   user: { openid: string | null; phone: string | null };
   property: { title: string; community: { name: string } };
   provider: {
     name: string;
     phone: string | null;
     wecomWebhook: string | null;
-    members: Array<{ openid: string | null; role: "OWNER" | "STAFF" }>;
+    members: Array<{ id?: string; openid: string | null; role: "OWNER" | "STAFF" }>;
   };
 };
 
@@ -173,16 +177,151 @@ export async function rentalMerchantOrderLink(orderId: string, providerId: strin
 
 const VALID_EVENTS: ReadonlySet<string> = new Set<RentalNotifyEvent>([
   "order_submitted",
+  "order_remark_updated",
   "order_confirm",
   "order_reject",
   "order_cancel",
   "order_expire",
 ]);
 
+export function isValidRentalNotifyEvent(eventRaw: string): eventRaw is RentalNotifyEvent {
+  return VALID_EVENTS.has(eventRaw);
+}
+
+/** 优先匹配接单成员或绑定顾问的 openid，回退 OWNER 或首个已绑定成员 */
+function pickMerchantOpenid(o: RentalOrderForNotify): string | null {
+  const members = o.provider.members;
+  if (o.handledByMemberId) {
+    const byHandler = members.find((m) => m.id === o.handledByMemberId && m.openid)?.openid;
+    if (byHandler) return byHandler;
+  }
+  if (o.staff?.memberId) {
+    const byStaff = members.find((m) => m.id === o.staff?.memberId && m.openid)?.openid;
+    if (byStaff) return byStaff;
+  }
+  return (
+    members.find((m) => m.role === "OWNER" && m.openid)?.openid ??
+    members.find((m) => m.openid)?.openid ??
+    null
+  );
+}
+
+/** 纯函数：生成看房前 2 小时双向提醒（C 端站内+外部通道 / B 端全通道） */
+export function buildViewingRemindNotifications(
+  o: RentalOrderForNotify,
+  urls: { baseUrl: string; merchantUrl: string },
+  maskedCustomerPhone?: string,
+): {
+  user: { to: Recipient; message: TemplateMessage; noticeText: string };
+  merchant: { to: Recipient; message: TemplateMessage; allChannels: true };
+} {
+  const schedule = formatScheduleSummary(o);
+  const userUrl = o.scopeKey.startsWith("provider:")
+    ? `${urls.baseUrl}/rental?p=${encodeURIComponent(o.providerId)}`
+    : `${urls.baseUrl}/rental`;
+  const contactNote = o.provider.phone ? `，顾问电话 ${o.provider.phone}` : "";
+  const noticeText = `⏰ 提醒：您预约的看房（${o.property.community.name} · ${o.property.title}）将于 ${schedule} 开始${contactNote}。`;
+
+  return {
+    user: {
+      to: { openid: o.user.openid, phone: o.user.phone },
+      noticeText,
+      message: {
+        title: `⏰ 看房前 2 小时提醒（#${o.orderNo}）`,
+        detail: `${o.property.community.name} · ${o.property.title}｜${schedule}`,
+        remark: o.provider.phone ? `顾问电话 ${o.provider.phone}，点击查看详情或导航` : "点击返回对话查看详情或导航",
+        url: userUrl,
+      },
+    },
+    merchant: {
+      to: {
+        openid: pickMerchantOpenid(o),
+        phone: o.provider.phone,
+        wecomWebhook: o.provider.wecomWebhook,
+      },
+      allChannels: true,
+      message: {
+        title: `⏰ 带看前 2 小时提醒（#${o.orderNo}）`,
+        detail: `${o.property.community.name} · ${o.property.title}｜${schedule}｜客户 ${maskedCustomerPhone ?? "未留手机"}${o.remark ? `｜备注：${o.remark}` : ""}`,
+        remark: "请提前联系客户确认，点此打开工作台",
+        url: urls.merchantUrl,
+      },
+    },
+  };
+}
+
+/** 执行看房前 2 小时双向提醒（仅当订单仍为 VIEWING + CONFIRMED 时发送） */
+export async function notifyViewingReminder(orderId: string): Promise<{ sent: boolean; reason?: string }> {
+  if (!orderId) return { sent: false, reason: "missing_order_id" };
+
+  const order = await db.propertyOrder.findUnique({
+    where: { id: orderId },
+    select: {
+      id: true,
+      orderNo: true,
+      userId: true,
+      kind: true,
+      status: true,
+      intent: true,
+      viewingMode: true,
+      startAt: true,
+      checkIn: true,
+      checkOut: true,
+      guests: true,
+      estPriceCents: true,
+      remark: true,
+      rejectReason: true,
+      scopeKey: true,
+      providerId: true,
+      handledByMemberId: true,
+      staff: { select: { memberId: true } },
+      user: { select: { openid: true, phone: true } },
+      property: { select: { title: true, community: { select: { name: true } } } },
+      provider: {
+        select: {
+          name: true,
+          phone: true,
+          wecomWebhook: true,
+          members: {
+            where: { active: true },
+            select: { id: true, openid: true, role: true },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      },
+    },
+  });
+  if (!order || order.kind !== "VIEWING" || order.status !== "CONFIRMED") {
+    return { sent: false, reason: "not_eligible" };
+  }
+
+  const merchantUrl = await rentalMerchantOrderLink(order.id, order.providerId);
+  const spec = buildViewingRemindNotifications(
+    order,
+    { baseUrl: env().baseUrl, merchantUrl },
+    maskPhone(order.user.phone),
+  );
+
+  await appendEventForUser<RentalMessageCard>(
+    order.userId,
+    RENTAL_SCENE_ID,
+    [{ type: "notice", level: "info", text: spec.user.noticeText, refId: order.id, replies: ["我的看房/租房单"] }],
+    undefined,
+    order.scopeKey,
+  );
+  await Promise.all([
+    deliver("rental.viewing_remind.user", spec.user.to, spec.user.message),
+    deliver("rental.viewing_remind.merchant", spec.merchant.to, spec.merchant.message, {
+      allChannels: spec.merchant.allChannels,
+    }),
+  ]);
+  return { sent: true };
+}
+
 /** 读取房产意向单并经由核心多通道适配器投递（支持企微群机器人 Webhook、微信模板消息、阿里云短信） */
 export async function notifyRentalOrder(eventRaw: string, orderId: string, actor?: string): Promise<void> {
-  if (!orderId || !VALID_EVENTS.has(eventRaw)) return;
-  const event = eventRaw as RentalNotifyEvent;
+  if (!orderId || !isValidRentalNotifyEvent(eventRaw)) return;
+  const event = eventRaw;
 
   const order = await db.propertyOrder.findUnique({
     where: { id: orderId },

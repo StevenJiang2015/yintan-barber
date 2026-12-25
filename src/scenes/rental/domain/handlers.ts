@@ -2,9 +2,9 @@ import { db } from "@/core/db";
 import type { JobHandlerMap } from "@/core/jobs";
 import { transitionPropertyOrder } from "../workflow";
 import { extractListingDraft } from "./draft-extract";
-import { notifyRentalOrder } from "./notify";
+import { notifyRentalOrder, notifyViewingReminder } from "./notify";
 
-export const RENTAL_JOBS = ["notify", "expire_order", "auto_complete", "extract_listing_draft"] as const;
+export const RENTAL_JOBS = ["notify", "expire_order", "auto_complete", "remind_viewing", "extract_listing_draft"] as const;
 
 /** 房产场景异步任务处理器（由 src/scenes/index.ts 自动加 "rental." 前缀注册） */
 export const rentalJobHandlers: JobHandlerMap = {
@@ -34,6 +34,12 @@ export const rentalJobHandlers: JobHandlerMap = {
       (row.kind === "STAY" && row.status === "CHECKED_IN");
     if (!eligible) return;
     await transitionPropertyOrder({ orderId, action: "complete", actor: "system", opts: { note: "到期自动完成" } });
+  },
+
+  async remind_viewing(payload) {
+    const orderId = String(payload.orderId ?? "");
+    if (!orderId) return;
+    await notifyViewingReminder(orderId);
   },
 
   async extract_listing_draft(payload) {

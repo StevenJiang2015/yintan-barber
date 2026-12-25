@@ -17,7 +17,12 @@ import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
 import { createRentalBlock } from "../src/scenes/rental/domain/availability";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
 import { discoverProperties } from "../src/scenes/rental/domain/discovery";
-import { buildRentalNotification } from "../src/scenes/rental/domain/notify";
+import {
+  buildRentalNotification,
+  buildViewingRemindNotifications,
+  isValidRentalNotifyEvent,
+  notifyViewingReminder,
+} from "../src/scenes/rental/domain/notify";
 import { createPropertyOrder, proposeStayOrder, proposeViewingOrder } from "../src/scenes/rental/domain/order";
 import { calculateStayQuote, factsFromQuote } from "../src/scenes/rental/domain/pricing";
 import { getViewingSchedule } from "../src/scenes/rental/domain/viewing";
@@ -433,6 +438,9 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
   assert.equal(merchantCanceled.to.openid, "wx_user_1");
   assert.equal(merchantCanceled.allChannels, undefined);
 
+  assert.equal(isValidRentalNotifyEvent("order_remark_updated"), true, "order_remark_updated 必须在 VALID_EVENTS 白名单内");
+  assert.equal(isValidRentalNotifyEvent("unknown_event"), false);
+
   const remarkUpdated = buildRentalNotification(
     "order_remark_updated",
     { ...sampleOrder, remark: "希望下午三点后看房" },
@@ -441,6 +449,108 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
   assert.equal(remarkUpdated.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
   assert.equal(remarkUpdated.allChannels, true);
   assert.ok(remarkUpdated.message.detail.includes("希望下午三点后看房"));
+
+  const remindSpec = buildViewingRemindNotifications(
+    {
+      ...sampleOrder,
+      handledByMemberId: "mem_staff_1",
+      staff: { memberId: "mem_staff_2" },
+      provider: {
+        ...sampleOrder.provider,
+        members: [
+          { id: "mem_owner", openid: "wx_owner_1", role: "OWNER" },
+          { id: "mem_staff_1", openid: "wx_staff_1", role: "STAFF" },
+          { id: "mem_staff_2", openid: "wx_staff_2", role: "STAFF" },
+        ],
+      },
+    },
+    { baseUrl: "https://yintan.example.com", merchantUrl: "https://yintan.example.com/rental?m=ord_1&t=sig" },
+    "138****8000",
+  );
+  assert.equal(remindSpec.user.to.openid, "wx_user_1");
+  assert.ok(remindSpec.user.message.title.includes("2 小时提醒"));
+  assert.equal(remindSpec.merchant.allChannels, true);
+  assert.equal(remindSpec.merchant.to.openid, "wx_staff_1", "应优先推给接单成员 handledByMemberId 对应的 openid");
+  assert.equal(remindSpec.merchant.to.wecomWebhook, sampleOrder.provider.wecomWebhook);
+  assert.ok(remindSpec.merchant.message.detail.includes("138****8000"));
+});
+
+test("看房前 2 小时双向提醒：确认入队、仅 CONFIRMED 发送、取消清理任务", async () => {
+  const sampleProp = await db.property.findFirst({
+    where: { active: true },
+    select: { id: true, providerId: true },
+  });
+  const sampleStaff = sampleProp
+    ? await db.viewingStaff.findFirst({
+        where: { providerId: sampleProp.providerId, active: true },
+        select: { id: true },
+      })
+    : null;
+  assert.ok(sampleProp && sampleStaff, "需有种子房源与带看顾问");
+
+  const user = await db.user.create({ data: { nickname: "提醒测试用户" } });
+  const startAt = new Date(Date.now() + 26 * 3600_000);
+  const endAt = new Date(startAt.getTime() + 3600_000);
+  const order = await db.propertyOrder.create({
+    data: {
+      orderNo: `RM${Date.now().toString().slice(-6)}`,
+      userId: user.id,
+      providerId: sampleProp.providerId,
+      propertyId: sampleProp.id,
+      staffId: sampleStaff.id,
+      kind: "VIEWING",
+      intent: "SALE",
+      viewingMode: "IN_PERSON",
+      status: "PENDING",
+      startAt,
+      endAt,
+      idempotencyKey: `idem_remind_${Date.now()}`,
+    },
+  });
+
+  try {
+    // 未确认时不发送提醒
+    const skipped = await notifyViewingReminder(order.id);
+    assert.deepEqual(skipped, { sent: false, reason: "not_eligible" });
+
+    // 确认后应入队 rental.remind_viewing，且 runAt = startAt - 2h
+    await transitionPropertyOrder({ orderId: order.id, action: "confirm", actor: "merchant" });
+    const remindJobs = await db.job.findMany({
+      where: {
+        type: "rental.remind_viewing",
+        status: "QUEUED",
+      },
+      select: { id: true, payload: true, runAt: true },
+    });
+    const job = remindJobs.find((j) => (j.payload as { orderId?: string })?.orderId === order.id);
+    assert.ok(job, "确认未来看房单后应入队 rental.remind_viewing");
+    assert.equal(job.runAt.getTime(), startAt.getTime() - 2 * 3600_000);
+
+    // 实际执行双向提醒，应写入 C 端站内提示并产生 2 条 NotifyLog（user + merchant）
+    const sent = await notifyViewingReminder(order.id);
+    assert.deepEqual(sent, { sent: true });
+    const logs = await db.notifyLog.findMany({
+      where: { event: { in: ["rental.viewing_remind.user", "rental.viewing_remind.merchant"] }, content: { contains: order.orderNo } },
+      select: { event: true },
+    });
+    assert.equal(logs.length, 2, "应同时记录 user 与 merchant 两条提醒投递日志");
+
+    // 取消订单后应自动撤销尚未执行的 rental.remind_viewing 任务
+    await transitionPropertyOrder({ orderId: order.id, action: "cancel", actor: "user" });
+    const afterCancel = await db.job.findUnique({ where: { id: job.id }, select: { status: true } });
+    assert.equal(afterCancel?.status, "CANCELLED", "取消订单后应撤销 remind_viewing 任务");
+  } finally {
+    await db.notifyLog.deleteMany({ where: { content: { contains: order.orderNo } } });
+    await db.job.deleteMany({ where: { payload: { path: ["orderId"], equals: order.id } } });
+    await db.propertyOrderEvent.deleteMany({ where: { orderId: order.id } });
+    await db.propertyOrder.deleteMany({ where: { id: order.id } });
+    const convs = await db.conversation.findMany({ where: { userId: user.id }, select: { id: true } });
+    if (convs.length) {
+      await db.message.deleteMany({ where: { conversationId: { in: convs.map((c) => c.id) } } });
+      await db.conversation.deleteMany({ where: { id: { in: convs.map((c) => c.id) } } });
+    }
+    await db.user.deleteMany({ where: { id: user.id } });
+  }
 });
 
 test("已提交订单补充备注：真实落库、写事件、发通知、拦截越权与终态订单", async () => {
