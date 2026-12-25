@@ -5,6 +5,7 @@ import { mergeKnowledgeSourcesCards } from "@/core/cards";
 import type { ChatMessage } from "@/scenes/cards";
 import CardView from "../cards/CardView";
 import type { CardHandlers } from "../cards/types";
+import { ChatMarkdown } from "./ChatMarkdown";
 
 export default function MessageList({
   messages,
@@ -52,8 +53,8 @@ export default function MessageList({
             </div>
             <div className="min-w-0 flex-1 space-y-2.5">
               {m.content ? (
-                <div className="inline-block max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-gray-200/70 bg-white px-3.5 py-2.5 text-[14px] leading-relaxed text-[#1F2937] shadow-2xs tabular-nums">
-                  {m.content}
+                <div className="inline-block max-w-[92%] rounded-2xl rounded-tl-sm border border-gray-200/70 bg-white px-3.5 py-2.5 text-[14px] leading-relaxed text-[#1F2937] shadow-2xs tabular-nums">
+                  <ChatMarkdown text={m.content} />
                 </div>
               ) : null}
               {m.cards ? mergeKnowledgeSourcesCards(m.cards).map((c, i) => <CardView key={i} card={c} h={h} />) : null}

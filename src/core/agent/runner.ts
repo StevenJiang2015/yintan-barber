@@ -31,7 +31,7 @@ export const DEFAULT_MAX_ROUNDS = 5;
 /** 默认单轮回复 token 上限（场景可通过 Scene.llm.maxOutputTokens 覆盖） */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 450;
 /** 整轮对话总时限：超时前会提前切入强制收尾，仍超时则中断并降级 */
-export const TURN_TIMEOUT_MS = 25_000;
+export const TURN_TIMEOUT_MS = 40_000;
 /** 距总时限不足该时长时不再调用工具，直接让模型文字收尾 */
 const WRAP_UP_RESERVE_MS = 8_000;
 const SINGLE_TOOL_TIMEOUT_MS = 8_000;
