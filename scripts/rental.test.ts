@@ -17,6 +17,7 @@ import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
 import { createRentalBlock } from "../src/scenes/rental/domain/availability";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
 import { discoverProperties } from "../src/scenes/rental/domain/discovery";
+import { parseRemarkFastPath } from "../src/scenes/rental/fallback";
 import {
   buildRentalNotifications,
   buildViewingRemindNotifications,
@@ -630,5 +631,18 @@ test("已提交订单补充备注：真实落库、写事件、发通知、拦�
       await db.propertyOrderEvent.deleteMany({ where: { id: { in: createdEventIds } } });
     }
   }
+});
+
+test("parseRemarkFastPath：精确拦截加/改备注直出，避免 LLM 漏调工具与幻觉", () => {
+  assert.deepEqual(parseRemarkFastPath("加备注：晚10分钟到"), { orderNo: undefined, remark: "晚10分钟到" });
+  assert.deepEqual(parseRemarkFastPath("补充备注: 带老人一起看采光"), { orderNo: undefined, remark: "带老人一起看采光" });
+  assert.deepEqual(parseRemarkFastPath("改备注 下午三点到"), { orderNo: undefined, remark: "下午三点到" });
+  assert.deepEqual(parseRemarkFastPath("备注：门口集合"), { orderNo: undefined, remark: "门口集合" });
+  assert.deepEqual(parseRemarkFastPath("给#RV261225963E加备注：晚10分钟到"), {
+    orderNo: "RV261225963E",
+    remark: "晚10分钟到",
+  });
+  assert.equal(parseRemarkFastPath("加备注吗"), null);
+  assert.equal(parseRemarkFastPath("帮我推荐海景两房"), null);
 });
 

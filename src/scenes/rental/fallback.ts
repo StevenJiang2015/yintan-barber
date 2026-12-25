@@ -15,6 +15,7 @@ import {
   getPropertyDetailTool,
   preparePropertyOrderTool,
   searchGeoKnowledgeTool,
+  updateMyPropertyOrderRemarkTool,
 } from "./tools";
 
 /** 确定性 0-Token 通道：处理卡片按钮、微调胶囊、时段/日历选择等全部结构化动作 */
@@ -272,9 +273,36 @@ async function replyMerchantInfo(ctx: RentalCtx, out: TurnWriter<Card>): Promise
   out.suggest(["对比热销海景房", "按天/月租房推荐", "我的看房/租房单"]);
 }
 
+/** 解析高置信度的「加备注 / 改备注」直出指令，避免 LLM 漏调工具或幻觉回复 */
+export function parseRemarkFastPath(text: string): { orderNo?: string; remark: string } | null {
+  const t = text.trim();
+  if (!t || t.length > 160) return null;
+  const m =
+    /^(?:给|把)?\s*(?:#?([A-Za-z]{2}\d{6}[A-Za-z0-9]{4}))?\s*(?:加|添|添加|补|补充|修?改|更新|换)?备注\s*[:：,，\s]\s*(.+)$/.exec(t) ??
+    /^(?:给|把)\s*#?([A-Za-z]{2}\d{6}[A-Za-z0-9]{4})\s*(?:加|添|添加|补|补充|修?改|更新|换)?备注\s*[:：,，\s]\s*(.+)$/.exec(t);
+  if (!m) return null;
+  const orderNo = m[1]?.trim().toUpperCase() || undefined;
+  const remark = m[2]?.trim();
+  if (!remark || remark.length > 120) return null;
+  return { orderNo, remark };
+}
+
 /** 0-Token 高置信度快捷短语直出（命中则完全不调用大模型） */
 export async function tryRentalFastPath(ctx: RentalCtx, text: string, out: TurnWriter<Card>): Promise<boolean> {
   const t = text.trim();
+  const remarkReq = parseRemarkFastPath(t);
+  if (remarkReq) {
+    try {
+      const res = await updateMyPropertyOrderRemarkTool.execute(ctx, remarkReq);
+      out.apply(res);
+      const data = res.result as { orderNo: string; remark: string };
+      out.say(`已为您在预约单 #${data.orderNo} 中更新备注：“${data.remark}”，顾问已同步收到通知。`);
+    } catch (err) {
+      if (!(err instanceof ToolError)) throw err;
+      out.say(err.message);
+    }
+    return true;
+  }
   if (ctx.provider && isMerchantInfoQuery(t)) {
     await replyMerchantInfo(ctx, out);
     return true;

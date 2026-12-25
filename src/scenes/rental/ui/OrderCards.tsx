@@ -267,6 +267,12 @@ export function RentalOrderStatusCard({
             <span className="font-bold text-teal-800 tabular-nums">{o.estPriceText}</span>
           </div>
         )}
+        {o.remark && (
+          <div className="flex justify-between gap-2">
+            <span className="shrink-0 text-gray-500">备注</span>
+            <span className="text-right text-gray-700">{o.remark}</span>
+          </div>
+        )}
         {o.rejectReason && <p className="text-red-600">说明：{o.rejectReason}</p>}
         {error && <p className="text-red-600">{error}</p>}
 
