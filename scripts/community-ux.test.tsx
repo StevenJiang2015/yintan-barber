@@ -91,16 +91,14 @@ test("canNavigateOrder: 仅在实地看房/短租且进行中状态返回 true",
   }
 });
 
-test("parseGeoBundle: 支持可选 address 字段并校验 yintan.json 占位坐标清零", () => {
+test("parseGeoBundle: 支持可选 address 字段并校验 yintan.json 坐标有效", () => {
   const raw = JSON.parse(readFileSync(path.resolve("data/geo/yintan.json"), "utf8"));
   const bundle = parseGeoBundle(raw, "yintan");
   assert.ok(bundle.communities.length >= 6);
   const shanshui = bundle.communities.find((c) => c.id === "comm-shanshui-jiayuan");
   const shenlan = bundle.communities.find((c) => c.id === "comm-shenlan-xiaochen");
-  assert.equal(shanshui?.lat, 0);
-  assert.equal(shanshui?.lng, 0);
-  assert.equal(shenlan?.lat, 0);
-  assert.equal(shenlan?.lng, 0);
+  assert.equal(isValidGeoPoint(shanshui?.lat, shanshui?.lng), true);
+  assert.equal(isValidGeoPoint(shenlan?.lat, shenlan?.lng), true);
   const haijing = bundle.communities.find((c) => c.id === "comm-haijing-huayuan");
   assert.ok(haijing?.address && haijing.address.length > 0);
   assert.equal(isValidGeoPoint(haijing?.lat, haijing?.lng), true);
