@@ -45,6 +45,7 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npm run db:seed
       - run: npm run db:seed:rental
+      - run: npm run kb:sync
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

@@ -552,12 +552,41 @@ test("看房前 2 小时双向提醒：确认入队、仅 CONFIRMED 发送、取
 test("已提交订单补充备注：真实落库、写事件、发通知、拦截越权与终态订单", async () => {
   const { updateMyPropertyOrderRemark } = await import("../src/scenes/rental/domain/order");
   const { HttpError } = await import("../src/core/http");
-  const baseOrder = await db.propertyOrder.findFirst({
-    where: { status: "PENDING" },
-    select: { id: true, orderNo: true, userId: true, providerId: true, remark: true },
-    orderBy: { createdAt: "desc" },
+  const prop = await db.property.findFirst({
+    where: { active: true },
+    select: { id: true, providerId: true },
   });
-  assert.ok(baseOrder, "需有种子 PENDING 订单");
+  assert.ok(prop, "需有种子房源");
+
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+  const user = await db.user.create({ data: { nickname: "remark-test-user" } });
+  const baseOrder = await db.propertyOrder.create({
+    data: {
+      orderNo: `RM_T_${suffix}`,
+      kind: "VIEWING",
+      intent: "RENT",
+      status: "PENDING",
+      userId: user.id,
+      providerId: prop.providerId,
+      propertyId: prop.id,
+      remark: "初始备注",
+      idempotencyKey: `test-remark-pending-${suffix}`,
+    },
+    select: { id: true, orderNo: true, userId: true, providerId: true, remark: true },
+  });
+  const completedOrder = await db.propertyOrder.create({
+    data: {
+      orderNo: `RM_C_${suffix}`,
+      kind: "VIEWING",
+      intent: "RENT",
+      status: "COMPLETED",
+      userId: user.id,
+      providerId: prop.providerId,
+      propertyId: prop.id,
+      idempotencyKey: `test-remark-completed-${suffix}`,
+    },
+    select: { id: true, userId: true, orderNo: true },
+  });
 
   const nextRemark = "测试补充备注-靠近电梯";
   const createdEventIds: string[] = [];
@@ -610,26 +639,22 @@ test("已提交订单补充备注：真实落库、写事件、发通知、拦�
       (err) => err instanceof HttpError && err.status === 404,
     );
 
-    const completed = await db.propertyOrder.findFirst({
-      where: { status: { in: ["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"] } },
-      select: { userId: true, orderNo: true },
-    });
-    if (completed) {
-      await assert.rejects(
-        () =>
-          updateMyPropertyOrderRemark({
-            userId: completed.userId,
-            orderNo: completed.orderNo,
-            remark: "终态备注",
-          }),
-        (err) => err instanceof HttpError && err.status === 409,
-      );
-    }
+    await assert.rejects(
+      () =>
+        updateMyPropertyOrderRemark({
+          userId: completedOrder.userId,
+          orderNo: completedOrder.orderNo,
+          remark: "终态备注",
+        }),
+      (err) => err instanceof HttpError && err.status === 409,
+    );
   } finally {
-    await db.propertyOrder.update({ where: { id: baseOrder.id }, data: { remark: baseOrder.remark } });
     if (createdEventIds.length) {
       await db.propertyOrderEvent.deleteMany({ where: { id: { in: createdEventIds } } });
     }
+    await db.propertyOrderEvent.deleteMany({ where: { orderId: { in: [baseOrder.id, completedOrder.id] } } });
+    await db.propertyOrder.deleteMany({ where: { id: { in: [baseOrder.id, completedOrder.id] } } });
+    await db.user.delete({ where: { id: user.id } });
   }
 });
 
