@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV BUILD_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN mkdir -p public && npm run build
 
 # 数据库迁移镜像（含 Prisma CLI）：docker compose run --rm migrate
 FROM ${NODE_IMAGE} AS migrator

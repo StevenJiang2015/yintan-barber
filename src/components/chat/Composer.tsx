@@ -7,11 +7,13 @@ import { Send } from "lucide-react";
 export default function Composer({
   suggestions,
   busy,
+  placeholder = "",
   onSend,
   onSuggestion,
 }: {
   suggestions: string[];
   busy: boolean;
+  placeholder?: string;
   onSend: (text: string) => void;
   onSuggestion: (text: string) => void;
 }) {
@@ -47,7 +49,7 @@ export default function Composer({
           onFocus={(e) => setTimeout(() => e.target.scrollIntoView({ block: "end" }), 300)}
           maxLength={300}
           enterKeyHint="send"
-          placeholder="输入“剪发”“地址”或“营业时间”..."
+          placeholder={placeholder}
           className="min-h-11 min-w-0 flex-1 rounded-xl border border-transparent bg-gray-100/90 px-3.5 text-sm text-gray-900 placeholder:text-gray-400 transition focus:border-teal-700 focus:bg-white focus:outline-none"
         />
         <button

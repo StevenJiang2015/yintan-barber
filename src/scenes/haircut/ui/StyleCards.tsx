@@ -55,7 +55,7 @@ export function StylesCard({ card, h }: { card: Extract<Card, { type: "styles" }
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => h.openGallery(card.gender)}
+            onClick={() => h.navigate(card.gender ? `/gallery?g=${card.gender}` : "/gallery")}
             className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-teal-50 px-2 py-1 text-[11px] font-medium text-teal-800 transition hover:bg-teal-100"
           >
             全部({card.total})
@@ -108,7 +108,12 @@ export function StylesCard({ card, h }: { card: Extract<Card, { type: "styles" }
                   key={`${dupIdx}-${s.id}`}
                   type="button"
                   disabled={h.busy}
-                  onClick={() => h.onPick(s)}
+                  onClick={() =>
+                    h.sendAction(
+                      { type: "pick_style", styleId: s.id },
+                      { role: "user", cards: [{ type: "picked_style", style: s }] },
+                    )
+                  }
                   className="group relative h-[176px] w-[152px] shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-black/5 text-left shadow-xs transition-transform active:scale-[0.97] focus:ring-2 focus:ring-teal-700 focus:outline-none disabled:opacity-60"
                 >
                   <StyleVisual style={s} />

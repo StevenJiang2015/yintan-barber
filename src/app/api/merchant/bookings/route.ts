@@ -8,9 +8,9 @@ import { bookingInclude, toBookingView } from "@/scenes/haircut/domain/view";
 /** 店主工作台列表：待确认 + 今天起的已确认预约（仅已绑定店主可见） */
 export const GET = handle(async () => {
   const access = await merchantAccess(null, null);
-  if (!access.owner) throw fail(403, "forbidden", "请先用绑定链接绑定店主身份");
+  if (!access.owner || !access.ownedShopIds.length) throw fail(403, "forbidden", "请先用绑定链接绑定店主身份");
   const list = await db.booking.findMany({
-    where: { shopId: access.shop.id, status: { in: ["PENDING", "CONFIRMED"] }, endAt: { gt: shDate(todaySh()) } },
+    where: { shopId: { in: access.ownedShopIds }, status: { in: ["PENDING", "CONFIRMED"] }, endAt: { gt: shDate(todaySh()) } },
     include: { ...bookingInclude, user: true },
     orderBy: { startAt: "asc" },
     take: 50,

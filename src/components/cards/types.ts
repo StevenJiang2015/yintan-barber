@@ -1,17 +1,18 @@
 import type { ComponentType } from "react";
-import type { Card, ChatMessage, StyleItem } from "@/scenes/cards";
-import type { Session } from "../api";
+import type { Card, ChatMessage } from "@/scenes/cards";
+import type { BootstrapEnvelope } from "../api";
 
-/** 卡片组件可用的交互回调（由对话页提供） */
+export type OptimisticUserBubble = Omit<ChatMessage, "id" | "createdAt">;
+
+/** 卡片组件可用的通用交互回调（与具体业务场景彻底解耦） */
 export type CardHandlers = {
-  session: Session | null;
+  bootstrap: BootstrapEnvelope<unknown> | null;
   busy: boolean;
-  onPick: (style: StyleItem) => void;
-  onPickSlot: (slot: { date: string; time: string; people: number; stylistName?: string }) => void;
-  onReply: (text: string) => void;
-  onBooked: (messages: ChatMessage[]) => void;
+  sendText: (text: string) => void;
+  sendAction: (action: unknown, optimisticBubble: OptimisticUserBubble) => void;
+  onCommitted: (messages: ChatMessage[]) => void;
   refresh: () => void;
-  openGallery: (gender?: string) => void;
+  navigate: (href: string) => void;
 };
 
 export type CardRenderer<C> = ComponentType<{ card: C; h: CardHandlers }>;
