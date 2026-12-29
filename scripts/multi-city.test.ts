@@ -54,7 +54,7 @@ test("parseGeoBundle: data/geo/yintan.json 合法且强校验文件名/重复 ID
   const parsed = parseGeoBundle(raw, "yintan");
   assert.equal(parsed.city.id, "yintan");
   assert.equal(parsed.districts.length, 3);
-  assert.equal(parsed.communities.length, 6);
+  assert.equal(parsed.communities.length, 7);
 
   // 文件名与 city.id 不一致
   assert.throws(() => parseGeoBundle(raw, "beihai"), /城市 ID 与文件名不一致/);
