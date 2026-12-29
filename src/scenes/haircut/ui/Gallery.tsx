@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Clock, Scissors, X } from "lucide-react";
-import type { StyleItem } from "@/scenes/cards";
-import { StyleVisual } from "@/scenes/haircut/ui/StyleCards";
-import { api } from "../api";
-import { PICK_EVENT, PICK_STORAGE } from "../pick";
+import type { StyleItem } from "../cards";
+import { StyleVisual } from "./StyleCards";
+import { api } from "@/components/api";
+import { PICK_EVENT, PICK_STORAGE } from "@/components/pick";
 
 const TABS = [
   ["all", "全部"],

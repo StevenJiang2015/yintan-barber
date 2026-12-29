@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarCheck2, CheckCircle2, Clock3, Loader2, MapPin, Phone, XCircle } from "lucide-react";
 import { api, ApiError, uuid } from "@/components/api";
 import type { CardHandlers } from "@/components/cards/types";
-import type { BookingView, HaircutCard as Card } from "../cards";
+import type { BookingView, HaircutBootstrapData, HaircutCard as Card } from "../cards";
 import type { ChatMessage } from "@/scenes/cards";
 
 /** 预约确认卡：汇总 +（未绑定时）手机号验证码 + 隐私同意 →【确认预约】走确定性接口，不经过 AI */
 export function ConfirmCard({ card, h }: { card: Extract<Card, { type: "booking_confirm" }>; h: CardHandlers }) {
   const s = card.summary;
-  const needPhone = !h.session?.user.hasPhone;
+  const needPhone = !h.bootstrap?.user.hasPhone;
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [agree, setAgree] = useState(false);
@@ -48,11 +48,11 @@ export function ConfirmCard({ card, h }: { card: Extract<Card, { type: "booking_
         body: { token: card.token, idempotencyKey: idemKey.current, agree, ...(needPhone ? { phone, code } : {}) },
       });
       setState("done");
-      h.onBooked(res.messages);
+      h.onCommitted(res.messages);
     } catch (e) {
       setState("idle");
       setError(e instanceof ApiError ? e.message : "提交失败，请重试");
-      if (e instanceof ApiError && e.code === "slot_taken") h.onReply("换个时间");
+      if (e instanceof ApiError && e.code === "slot_taken") h.sendText("换个时间");
     }
   }
 
@@ -125,7 +125,7 @@ export function ConfirmCard({ card, h }: { card: Extract<Card, { type: "booking_
                     {countdown > 0 ? `${countdown}s` : "获取验证码"}
                   </button>
                 </div>
-                {h.session?.smsMock && <div className="text-[11px] text-gray-400">演示模式：验证码固定为 123456</div>}
+                {h.bootstrap?.smsMock && <div className="text-[11px] text-gray-400">演示模式：验证码固定为 123456</div>}
               </div>
             )}
             <label className="mt-3 flex items-start gap-2 text-xs text-gray-600">
@@ -144,7 +144,7 @@ export function ConfirmCard({ card, h }: { card: Extract<Card, { type: "booking_
             <div className="mt-3 grid grid-cols-[1fr_2fr] gap-2">
               <button
                 type="button"
-                onClick={() => h.onReply("我想改一下")}
+                onClick={() => h.sendText("我想改一下")}
                 disabled={state === "submitting"}
                 className="min-h-11 cursor-pointer rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
@@ -202,14 +202,14 @@ export function BookingStatusCard({ card, h }: { card: Extract<Card, { type: "bo
   const [b, setB] = useState(card.booking);
   const [error, setError] = useState("");
   const meta = TICKET_META[b.status];
-  const shop = h.session?.shop;
+  const bootstrap = h.bootstrap;
+  const shop = (bootstrap?.data as HaircutBootstrapData | undefined)?.shop;
   const closed = b.status === "CANCELLED" || b.status === "REJECTED" || b.status === "EXPIRED";
 
   // 收到系统事件（如店家确认）后会话刷新，同步拉取最新状态，避免卡片停留在旧状态
-  const session = h.session;
   const bookingId = b.id;
   useEffect(() => {
-    if (!session) return;
+    if (!bootstrap) return;
     let alive = true;
     api<{ booking: BookingView }>(`/api/bookings/${bookingId}`)
       .then((res) => alive && setB(res.booking))
@@ -217,7 +217,7 @@ export function BookingStatusCard({ card, h }: { card: Extract<Card, { type: "bo
     return () => {
       alive = false;
     };
-  }, [session, bookingId]);
+  }, [bootstrap, bookingId]);
 
   async function cancel() {
     if (!window.confirm(`确定取消 ${b.startText} 的预约吗？`)) return;
@@ -303,7 +303,7 @@ export function BookingStatusCard({ card, h }: { card: Extract<Card, { type: "bo
           {closed && (
             <button
               type="button"
-              onClick={() => h.onReply("我要预约")}
+              onClick={() => h.sendText("我要预约")}
               className="min-h-10 flex-1 cursor-pointer rounded-xl bg-teal-700 text-xs font-semibold text-white transition hover:bg-teal-800 active:scale-[0.98]"
             >
               重新预约

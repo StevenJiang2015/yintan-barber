@@ -35,7 +35,7 @@ export async function proposeBooking(
   user: User,
   draft: Draft,
   shopId?: string,
-): Promise<{ ok: true; card: HaircutMessageCard } | { ok: false; error: string }> {
+): Promise<{ ok: true; card: HaircutMessageCard; unitPriceCents: number; priceCents: number } | { ok: false; error: string }> {
   const shop = shopId ? await db.shop.findUnique({ where: { id: shopId } }) : await getShop();
   if (!shop) return { ok: false, error: "门店不存在" };
   const missing = [!draft.date && "日期", !draft.time && "时间", !draft.people && "人数"].filter(Boolean);
@@ -69,6 +69,8 @@ export async function proposeBooking(
   const token = await signProposal(payload);
   return {
     ok: true,
+    unitPriceCents: service.priceCents,
+    priceCents: payload.priceCents,
     card: {
       type: "booking_confirm",
       token,

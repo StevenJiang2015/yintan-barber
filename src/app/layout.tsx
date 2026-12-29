@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "银滩造型 · AI 预约",
-  description: "乳山银滩 AI 服务平台 · 理发预约",
+  title: "选房看房 · AI 预约",
+  description: "二手房租售 AI 服务平台 · 选房看房",
 };
 
 export const viewport: Viewport = {

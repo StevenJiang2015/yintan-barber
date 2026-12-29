@@ -1,4 +1,6 @@
+import type { User } from "@/generated/prisma/client";
 import { db } from "@/core/db";
+import { imageUrl } from "@/core/media";
 import { defineScene } from "@/core/scene";
 import { dayLabel } from "@/core/time";
 import {
@@ -7,15 +9,52 @@ import {
   HAIRCUT_SCENE_ID,
   haircutActionSchema,
   type HaircutAction,
+  type HaircutBootstrapData,
   type HaircutMessageCard,
   type HaircutSlots,
 } from "./cards";
 import { haircutJobHandlers } from "./domain/handlers";
+import { findOwnedShops } from "./domain/merchant";
+import { getShop, toShopInfo } from "./domain/shop";
+import { bookingInclude, toBookingView } from "./domain/view";
 import { interceptHaircutReview, runHaircutAction, runHaircutFallback } from "./fallback";
-import { buildHaircutSystemPrompt, HAIRCUT_EMPTY_REPLY, HAIRCUT_FALLBACK_SUGGESTIONS, type HaircutCtx } from "./prompt";
-import { haircutTools, loadHaircutCtx, toStyleItem } from "./tools";
+import {
+  buildHaircutPromptParts,
+  buildHaircutSystemPrompt,
+  HAIRCUT_EMPTY_REPLY,
+  HAIRCUT_FALLBACK_SUGGESTIONS,
+  type HaircutCtx,
+} from "./prompt";
+import { findStyles, haircutTools, loadHaircutCtx, toStyleItem } from "./tools";
 
-// 理发预约场景插件（服务端）。前端卡片渲染器见 ./ui/CardView.tsx，经 src/scenes/ui.ts 注册。
+type Banner = { kind: "style" | "shop"; image: string; styleId?: string; title?: string };
+
+/** 构建理发场景页面启动数据（供 /api/scenes/haircut/bootstrap 与兼容接口 /api/session 共用） */
+export async function buildHaircutBootstrapData(user: User): Promise<HaircutBootstrapData> {
+  const shop = await getShop();
+  const [active, featured, ownedShops] = await Promise.all([
+    db.booking.findFirst({
+      where: { userId: user.id, status: { in: ["PENDING", "CONFIRMED"] }, endAt: { gt: new Date() } },
+      include: bookingInclude,
+      orderBy: { startAt: "asc" },
+    }),
+    findStyles(shop.id, { take: 6 }),
+    findOwnedShops(user),
+  ]);
+  return {
+    shop: {
+      ...toShopInfo(shop),
+      intro: shop.intro,
+      banners: (shop.banners as Banner[]).map((b) => ({ ...b, img: imageUrl(b.image, 750, b.title) })),
+    },
+    featuredStyles: featured.items,
+    totalStyles: featured.total,
+    isOwner: ownedShops.length > 0,
+    active: active ? toBookingView(active) : null,
+  };
+}
+
+// 理发预约场景插件（服务端）。前端卡片渲染器与客户端配置见 ./ui/CardView.tsx 与 ./ui/client.tsx。
 export const haircutScene = defineScene<HaircutCtx, HaircutSlots, HaircutAction, HaircutMessageCard>({
   id: HAIRCUT_SCENE_ID,
   name: "理发预约",
@@ -24,8 +63,10 @@ export const haircutScene = defineScene<HaircutCtx, HaircutSlots, HaircutAction,
   fallbackSuggestions: HAIRCUT_FALLBACK_SUGGESTIONS,
   emptyReplyText: HAIRCUT_EMPTY_REPLY,
   jobHandlers: haircutJobHandlers,
+  bootstrap: (user) => buildHaircutBootstrapData(user),
   loadContext: loadHaircutCtx,
   systemPrompt: buildHaircutSystemPrompt,
+  buildPromptParts: buildHaircutPromptParts,
   formatCardForLLM: formatHaircutCardNote,
   interceptText: interceptHaircutReview,
   runAction: runHaircutAction,

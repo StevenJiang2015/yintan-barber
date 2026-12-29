@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { Clock, MapPin, Navigation, Phone, Scissors } from "lucide-react";
+import { MapNavSheet } from "@/components/MapNavSheet";
 import type { HaircutCard } from "../cards";
 
 export function ShopCard({ card }: { card: Extract<HaircutCard, { type: "shop" }> }) {
   const s = card.shop;
-  // 演示期用高德地图 URI 导航（不依赖 JS-SDK）；接入正式服务号后可换成 wx.openLocation
-  const nav = `https://uri.amap.com/marker?position=${s.lng},${s.lat}&name=${encodeURIComponent(s.name)}&src=yintan&coordinate=gaode&callnative=1`;
+  const [navOpen, setNavOpen] = useState(false);
   return (
     <div className="w-full max-w-[320px] rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2">
@@ -30,13 +31,14 @@ export function ShopCard({ card }: { card: Extract<HaircutCard, { type: "shop" }
         </div>
       </div>
       <div className="mt-3.5 grid grid-cols-2 gap-2">
-        <a
-          href={nav}
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.98]"
+        <button
+          type="button"
+          onClick={() => setNavOpen(true)}
+          className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.98]"
         >
           <Navigation className="h-3.5 w-3.5" />
           一键导航
-        </a>
+        </button>
         <a
           href={`tel:${s.phone}`}
           className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs font-semibold text-gray-800 transition hover:bg-gray-100 active:scale-[0.98]"
@@ -45,6 +47,14 @@ export function ShopCard({ card }: { card: Extract<HaircutCard, { type: "shop" }
           一键拨号
         </a>
       </div>
+      <MapNavSheet
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        name={s.name}
+        address={s.address}
+        lat={s.lat}
+        lng={s.lng}
+      />
     </div>
   );
 }

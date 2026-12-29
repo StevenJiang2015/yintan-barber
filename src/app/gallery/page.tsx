@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import Gallery from "@/components/gallery/Gallery";
+import Gallery from "@/scenes/haircut/ui/Gallery";
 import Splash from "@/components/chat/Splash";
 
 // 页面 2：发型图库（直接打开 / 分享链接时的完整页）

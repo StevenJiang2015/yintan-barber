@@ -60,6 +60,17 @@ export type BookingView = {
   customerPhone?: string;
 };
 
+export type HaircutBootstrapData = {
+  shop: ShopInfo & {
+    intro: string;
+    banners: { kind: "style" | "shop"; img: string; styleId?: string; title?: string }[];
+  };
+  featuredStyles: StyleItem[];
+  totalStyles: number;
+  isOwner: boolean;
+  active: BookingView | null;
+};
+
 export type HaircutCard =
   | { type: "styles"; items: StyleItem[]; gender?: string; total: number }
   | { type: "picked_style"; style: StyleItem }

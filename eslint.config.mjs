@@ -48,6 +48,23 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // 前端分层边界：通用 UI 组件（src/components）不得直接引用任意具体场景内部实现，只能经由 @/scenes/cards 或 @/scenes/ui 聚合出口解耦。
+  {
+    files: ["src/components/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^@/scenes/[^/]+/",
+              message: "src/components 不能直接引用具体场景内部实现；请通过 SceneClientConfig、CardHandlers 或 @/scenes/ui 注册表解耦。",
+            },
+          ],
+        },
+      ],
+    },
+  },
   ...sceneIsolation,
   // Override default ignores of eslint-config-next.
   globalIgnores([
