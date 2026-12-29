@@ -416,9 +416,20 @@ test("core/provider、core/media 与 core/llm 成本估算纯函数校验", () =
   assert.equal(evaluateProviderAccess({ providerStatus: "ACTIVE", membership: { active: true, role: "STAFF" }, allowedRoles: ["OWNER"] }).ok, false);
   assert.equal(evaluateProviderAccess({ providerStatus: "ACTIVE", membership: { active: true, role: "OWNER" }, allowedRoles: ["OWNER"] }).ok, true);
 
-  assert.ok(imagePresetUrl("rooms/a.jpg", "thumb").includes("w=360"));
-  assert.equal(videoUrl("https://cdn.example.com/demo.mp4"), "https://cdn.example.com/demo.mp4");
-  assert.ok(videoPosterUrl(null, "rooms/a.jpg", "阳台").includes("w=360"));
+  const prevImageBase = process.env.IMAGE_BASE_URL;
+  const prevMediaBase = process.env.MEDIA_BASE_URL;
+  delete process.env.IMAGE_BASE_URL;
+  delete process.env.MEDIA_BASE_URL;
+  try {
+    assert.ok(imagePresetUrl("rooms/a.jpg", "thumb").includes("w=360"));
+    assert.equal(videoUrl("https://cdn.example.com/demo.mp4"), "https://cdn.example.com/demo.mp4");
+    assert.ok(videoPosterUrl(null, "rooms/a.jpg", "阳台").includes("w=360"));
+  } finally {
+    if (prevImageBase === undefined) delete process.env.IMAGE_BASE_URL;
+    else process.env.IMAGE_BASE_URL = prevImageBase;
+    if (prevMediaBase === undefined) delete process.env.MEDIA_BASE_URL;
+    else process.env.MEDIA_BASE_URL = prevMediaBase;
+  }
 
   const micro = estimateCostMicroCny("qwen-plus", { promptTokens: 1000, cachedTokens: 500, completionTokens: 100 });
   // (500 * 0.8 + 500 * 0.16 + 100 * 2.0) = 400 + 80 + 200 = 680 microCNY
