@@ -1,6 +1,10 @@
 # 多租户 Agentic AI 预约服务平台（SaaS 架构参考实现）
 
-> **[English Documentation → README.md](./README.md)** · **在线 Demo：** `[待填演示链接]` · **演示视频：** `[待填视频链接]`
+> **[English Documentation → README.md](./README.md)** · **Demo Video below:**
+
+https://github.com/user-attachments/assets/fafa3ab3-f529-483d-90bd-97f033b1b66d
+
+https://github.com/user-attachments/assets/d17b24b4-0e3a-48ef-ad4e-56ba7eea807e
 
 [![CI](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js)
