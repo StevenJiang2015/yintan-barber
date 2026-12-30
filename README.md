@@ -119,7 +119,7 @@ npm run dev
 ### Verification, Tests & Offline Eval
 
 ```bash
-LLM_MODE=mock npm test      # 9 automated test suites (matches GitHub Actions CI)
+LLM_MODE=mock npm test      # 14 automated test suites (matches GitHub Actions CI)
 npm run eval:rental         # Offline evaluation suite for the rental vertical
 npm run typecheck && npm run lint
 ```
@@ -132,6 +132,7 @@ All detailed architecture specs, pre-launch reviews, SaaS pricing models, and op
 
 | Document | Scope |
 | :--- | :--- |
+| [docs/AGENT_ARCHITECTURE_ASSESSMENT.md](docs/AGENT_ARCHITECTURE_ASSESSMENT.md) | **Single-Agent Architecture Review & 12-Dimension Engineering Scorecard** (7.2 → 8.8 on `main`) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Full technical architecture deep dive (layering, schema, Agent v2, RAG, dual GiST, security, deployment) |
 | [docs/RENTAL_VIEWING_AND_TURN_GUARD.md](docs/RENTAL_VIEWING_AND_TURN_GUARD.md) | Unified viewing slot grid, turn reconciliation guardrail, and complete tool summaries |
 | [docs/NOTIFICATION_DESIGN.md](docs/NOTIFICATION_DESIGN.md) | Asynchronous multi-channel notification design and business triggers |

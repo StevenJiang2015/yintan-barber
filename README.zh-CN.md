@@ -119,7 +119,7 @@ npm run dev
 ### 验证、测试与离线评测
 
 ```bash
-LLM_MODE=mock npm test      # 依次运行全部 9 套自动化测试（与 CI 一致）
+LLM_MODE=mock npm test      # 依次运行全部 14 套自动化测试（与 CI 一致）
 npm run eval:rental         # 房产场景离线评测集
 npm run typecheck && npm run lint
 ```
@@ -132,6 +132,7 @@ npm run typecheck && npm run lint
 
 | 文档 | 定位 |
 | :--- | :--- |
+| [docs/AGENT_ARCHITECTURE_ASSESSMENT.md](docs/AGENT_ARCHITECTURE_ASSESSMENT.md) | **单体 Agent 技术架构核验与 12 维工程质量评分报告**（`main` 7.2 → **8.8 / 10**） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 完整技术架构深潜（分层、数据模型、Agent v2、RAG、双 GiST 并发、安全与部署） |
 | [docs/RENTAL_VIEWING_AND_TURN_GUARD.md](docs/RENTAL_VIEWING_AND_TURN_GUARD.md) | 看房时段统一网格、图文一致性护栏与完整工具摘要 |
 | [docs/NOTIFICATION_DESIGN.md](docs/NOTIFICATION_DESIGN.md) | 异步多通道消息通知设计与业务触发说明 |
