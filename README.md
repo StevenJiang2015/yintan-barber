@@ -1,7 +1,7 @@
 # Multi-Tenant Agentic AI Booking SaaS Platform
 
 > **[中文说明 → README.zh-CN.md](./README.zh-CN.md)** · **Demo Video below:**
-
+https://github.com/user-attachments/assets/fafa3ab3-f529-483d-90bd-97f033b1b66d
 https://github.com/user-attachments/assets/d17b24b4-0e3a-48ef-ad4e-56ba7eea807e
 
 [![CI](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml)
