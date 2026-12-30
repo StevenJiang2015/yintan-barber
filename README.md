@@ -1,14 +1,8 @@
 # Multi-Tenant Agentic AI Booking SaaS Platform
 
-> **[中文说明 → README.zh-CN.md](./README.zh-CN.md)** · **Live Demo:** `[ADD_LIVE_DEMO_URL]` · **Demo Video:** ``
-
-https://github.com/user-attachments/assets/9642113b-1c16-4954-88cb-9fb5f9b72b2f
-
-
+> **[中文说明 → README.zh-CN.md](./README.zh-CN.md)** · **Demo Video below:**
 
 https://github.com/user-attachments/assets/d17b24b4-0e3a-48ef-ad4e-56ba7eea807e
-
-`
 
 [![CI](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StevenJiang2015/yintan-barber/actions/workflows/ci.yml)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js)
@@ -24,10 +18,6 @@ A production-oriented, **multi-tenant Agentic AI booking platform** built around
 A single scene-agnostic core runtime (`src/core`) powers two commercial **Reference Verticals** enforced by ESLint architectural boundaries (`app/ → scenes/ → core/`):
 
 | Reference Vertical | Path | What It Demonstrates |
-
-https://github.com/user-attachments/assets/9439d5a4-9924-4755-954a-518d2651c27b
-
-
 | :--- | :--- | :--- |
 | **Property Viewing & Daily Rental** *(Flagship)* | [`src/scenes/rental`](src/scenes/rental) | Dual-mode storefront (city-wide marketplace vs. `?p=` private merchant link), Hybrid RRF RAG search, tiered daily pricing, conflict-free viewing slots, side-by-side AI comparison, signed video playback, merchant dashboard & basic reports |
 | **Haircut Appointment Booking** *(Reference)* | [`src/scenes/haircut`](src/scenes/haircut) | End-to-end conversational booking, staff confirmation workflow, multi-channel notifications, and reviews running on the exact same shared core |
