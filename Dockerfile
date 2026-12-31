@@ -16,12 +16,21 @@ COPY . .
 ENV BUILD_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1
 RUN mkdir -p public && npm run build
 
-# 数据库迁移镜像（含 Prisma CLI）：docker compose run --rm migrate
+# 数据库迁移与运维脚本镜像（含 Prisma CLI + tsx + geo/kb 同步与商户初始化脚本）：
+#   docker compose run --rm migrate
+#   docker compose run --rm migrate npm run geo:sync
+#   docker compose run --rm migrate npm run kb:sync
+#   docker compose run --rm migrate npm run db:seed:rental
 FROM ${NODE_IMAGE} AS migrator
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json prisma.config.ts ./
+COPY package.json prisma.config.ts tsconfig.json ./
 COPY prisma ./prisma
+COPY src ./src
+COPY scripts ./scripts
+COPY data ./data
+COPY knowledge ./knowledge
+RUN npx prisma generate
 CMD ["npx", "prisma", "migrate", "deploy"]
 
 # 运行镜像：Next.js standalone

@@ -1,6 +1,14 @@
 # 阿里云 ECS 部署：nginx（HTTPS）+ web（Next.js）+ cron（每分钟触发 /api/cron/tick）
-# 数据库使用阿里云 RDS PostgreSQL（同 VPC 内网地址），写在 .env 的 DATABASE_URL 中。
-# 首次 / 每次发布前迁移：docker compose run --rm migrate
+# 推荐通过 GitHub Actions 构建并推送到阿里云 ACR（个人版免费），ECS 仅拉取镜像运行：
+#   1) 迁移与初始化：docker compose --profile tools run --rm migrate
+#   2) 拉取并启动：  docker compose pull && docker compose up -d --no-build
+# 数据库使用阿里云 RDS PostgreSQL（同 VPC 内网地址，UTC 时区，开启 btree_gist），写在 .env 的 DATABASE_URL 中。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   web:
     image: ${APP_IMAGE:-yintan/app:latest}
@@ -8,24 +16,43 @@ services:
     env_file: .env
     restart: always
     expose: ["3000"]
+    mem_limit: ${WEB_MEM_LIMIT:-1536m}
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   cron:
     image: ${CRON_IMAGE:-alpine:3.20}
     env_file: .env
     restart: always
-    depends_on: [web]
-    command: >
-      sh -c "apk add --no-cache curl >/dev/null 2>&1;
-             while true; do
-               curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://web:3000/api/cron/tick || true;
-               echo; sleep 60;
-             done"
+    depends_on:
+      web:
+        condition: service_healthy
+    mem_limit: ${CRON_MEM_LIMIT:-128m}
+    logging: *default-logging
+    # 使用 Alpine 内置 BusyBox wget，避免每次重启联网 apk add curl
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          out=$$(wget -q -T 120 --header="Authorization: Bearer $$CRON_SECRET" -O - http://web:3000/api/cron/tick 2>&1) || echo "$$(date -u '+%Y-%m-%dT%H:%M:%SZ') [cron] FAILED: $$out"
+          sleep 60
+        done
 
   nginx:
     image: ${NGINX_IMAGE:-nginx:1.27-alpine}
     restart: always
-    depends_on: [web]
+    depends_on:
+      web:
+        condition: service_healthy
     ports: ["80:80", "443:443"]
+    mem_limit: ${NGINX_MEM_LIMIT:-256m}
+    logging: *default-logging
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./deploy/certs:/etc/nginx/certs:ro
@@ -35,4 +62,5 @@ services:
     image: ${MIGRATE_IMAGE:-yintan/migrate:latest}
     build: { context: ., target: migrator }
     env_file: .env
+    logging: *default-logging
     profiles: ["tools"]

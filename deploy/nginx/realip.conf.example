@@ -1,0 +1,20 @@
+# ngx_http_realip_module 参考模板
+# 用途：
+# 1) ICP 备案空窗期，在大陆 ECS 前置香港/新加坡轻量机反代时，启用并只填写反代机公网 IP；
+# 2) 未来若接入阿里云 SLB/ALB，启用并填写 SLB/ALB 回源私网网段；
+# 3) 切回「域名直连大陆 ECS nginx」后，务必注释/关闭此段，避免客户端伪造 X-Forwarded-For。
+#
+# 应用层 src/core/http.ts#clientIp 只信任 nginx 覆盖写入的 X-Real-IP ($remote_addr)。
+# 启用 realip 后，$remote_addr 会被还原为最后一个不受信任的客户端真实 IP；
+# 对不来自 set_real_ip_from 网段的直连请求，nginx 会忽略其 X-Forwarded-For 头。
+
+# 场景 A：临时香港/新加坡反代机（替换成你的反代机公网 IP）
+set_real_ip_from 203.0.113.10/32;
+
+# 场景 B：阿里云内网 SLB / ALB（按实际控制台回源网段调整）
+# set_real_ip_from 10.0.0.0/8;
+# set_real_ip_from 100.64.0.0/10;
+# set_real_ip_from 172.16.0.0/12;
+
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;

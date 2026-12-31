@@ -1,0 +1,62 @@
+# 香港/新加坡轻量应用服务器临时反代配置模板（仅用于 ICP 备案空窗期的微信测试号/HTTPS 过渡）
+# 用法：
+# 1) 将 uat.example.com 解析到香港/新加坡轻量机公网 IP（免 ICP 备案）
+# 2) 申请 HTTPS 证书（acme.sh / certbot）放到 /etc/nginx/certs/
+# 3) 将 <MAINLAND_ECS_IP> 替换为大陆 ECS 公网 IP（确保大陆 ECS 安全组放行反代机到 443）
+# 4) 同步在大陆 ECS 的 deploy/nginx/default.conf 中开启 realip 并填写本反代机公网 IP
+# 5) 备案通过后：DNS 切回大陆 ECS、停掉此过渡机、在大陆 ECS 关闭 realip
+
+server {
+  listen 80;
+  server_name uat.example.com;
+  server_tokens off;
+  location / { return 301 https://$host$request_uri; }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name uat.example.com;
+  server_tokens off;
+
+  ssl_certificate     /etc/nginx/certs/fullchain.pem;
+  ssl_certificate_key /etc/nginx/certs/privkey.pem;
+  ssl_protocols       TLSv1.2 TLSv1.3;
+
+  client_max_body_size 5m;
+
+  location /api/cron/ {
+    return 403;
+  }
+
+  # AI 流式输出：两端都要关闭缓冲，否则 SSE 会卡顿到输出结束
+  location /api/chat {
+    proxy_pass https://<MAINLAND_ECS_IP>:443;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    # 大陆 ECS 若使用自签/IP 证书，过渡期可置 off；若有受信任 IP 证书建议改为 on
+    proxy_ssl_verify off;
+    proxy_ssl_server_name off;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+  }
+
+  location / {
+    proxy_pass https://<MAINLAND_ECS_IP>:443;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_ssl_verify off;
+    proxy_ssl_server_name off;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+  }
+}

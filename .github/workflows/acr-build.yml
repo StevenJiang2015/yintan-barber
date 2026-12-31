@@ -1,0 +1,139 @@
+name: Build and Push ACR
+
+# 构建 Next.js 生产镜像（app）与迁移/运维脚本镜像（migrate）并推送至阿里云 ACR（个人版免费）
+# 需在 GitHub Repo → Settings → Secrets and variables → Actions 中配置：
+#   Secrets:
+#     ACR_USERNAME   阿里云 ACR 固定密码登录用户名（如 阿里云账号/子账号名）
+#     ACR_PASSWORD   阿里云 ACR 访问凭证密码
+#   Variables（或也放 Secrets）:
+#     ACR_REGISTRY   例如 crpi-xxxx.cn-qingdao.personal.cr.aliyuncs.com
+#     ACR_NAMESPACE  例如 yintan-prod
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "自定义镜像标签（留空则使用 git sha 短标签 + latest）"
+        required: false
+        default: ""
+      mirror_base_images:
+        description: "强制重新转存基础镜像（nginx:1.27-alpine / alpine:3.20）到 ACR"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acr-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ACR_REGISTRY: ${{ vars.ACR_REGISTRY || secrets.ACR_REGISTRY }}
+      ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE || secrets.ACR_NAMESPACE }}
+    steps:
+      - name: Check ACR config
+        run: |
+          if [ -z "$ACR_REGISTRY" ] || [ -z "$ACR_NAMESPACE" ]; then
+            echo "::error::缺少 ACR_REGISTRY 或 ACR_NAMESPACE 配置"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Aliyun ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Validate docker-compose.yml
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          rm -f .env
+
+      - name: Mirror base images to ACR (if missing or forced)
+        env:
+          FORCE_MIRROR: ${{ inputs.mirror_base_images || 'false' }}
+        run: |
+          for img in nginx:1.27-alpine alpine:3.20; do
+            dest="${ACR_REGISTRY}/${ACR_NAMESPACE}/${img}"
+            if [ "$FORCE_MIRROR" = "true" ] || ! docker manifest inspect "$dest" >/dev/null 2>&1; then
+              echo "Mirroring $img -> $dest"
+              docker pull --platform linux/amd64 "$img"
+              docker tag "$img" "$dest"
+              docker push "$dest"
+            else
+              echo "Base image already exists in ACR, skipping: $dest"
+            fi
+          done
+
+      - name: Compute image tags
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          if [ -n "$INPUT_TAG" ]; then
+            echo "primary_tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "primary_tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "primary_tag=sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push app image (runner)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/yintan-app:${{ steps.meta.outputs.primary_tag }}
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/yintan-app:latest
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      - name: Build and push migrate image (migrator)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrator
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/yintan-migrate:${{ steps.meta.outputs.primary_tag }}
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/yintan-migrate:latest
+          cache-from: type=gha,scope=migrate
+          cache-to: type=gha,mode=max,scope=migrate
+
+      - name: Summary
+        run: |
+          {
+            echo "### ACR Images Pushed"
+            echo "- \`${ACR_REGISTRY}/${ACR_NAMESPACE}/yintan-app:${{ steps.meta.outputs.primary_tag }}\` (+ \`:latest\`)"
+            echo "- \`${ACR_REGISTRY}/${ACR_NAMESPACE}/yintan-migrate:${{ steps.meta.outputs.primary_tag }}\` (+ \`:latest\`)"
+            echo "- \`${ACR_REGISTRY}/${ACR_NAMESPACE}/nginx:1.27-alpine\` (mirrored if missing)"
+            echo "- \`${ACR_REGISTRY}/${ACR_NAMESPACE}/alpine:3.20\` (mirrored if missing)"
+            echo ""
+            echo "ECS 更新命令："
+            echo "\`\`\`bash"
+            echo "docker compose pull && docker compose --profile tools run --rm migrate && docker compose up -d --no-build"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
