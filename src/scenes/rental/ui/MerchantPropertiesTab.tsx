@@ -23,6 +23,7 @@ import { api, ApiError } from "@/components/api";
 import { computeDraftMissingFields, MISSING_FIELD_LABELS } from "../cards";
 import type { RentalDraftPayload } from "../domain/draft-extract";
 import type { MerchantPropertyItem } from "../domain/merchant-properties";
+import { buildMomentsCopy } from "../domain/share";
 import { RentalImage } from "./RentalImage";
 
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -268,6 +269,7 @@ export default function MerchantPropertiesTab({
   const [propRentOn, setPropRentOn] = useState(false);
   const [propRentYuan, setPropRentYuan] = useState("");
   const [copiedPropId, setCopiedPropId] = useState<string | null>(null);
+  const [copiedMomentsId, setCopiedMomentsId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!providerId) return;
@@ -617,7 +619,20 @@ export default function MerchantPropertiesTab({
       setCopiedPropId(p.id);
       setTimeout(() => setCopiedPropId(null), 2000);
     } catch {
-      setMsg(`私域链接：${full}`);
+      setMsg(`直达链接：${full}`);
+    }
+  }
+
+  async function copyMomentsCopy(p: MerchantPropertyItem) {
+    const full =
+      typeof window !== "undefined" && window.location.origin ? `${window.location.origin}${p.sharePath}` : p.sharePath;
+    const text = buildMomentsCopy(p, full);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMomentsId(p.id);
+      setTimeout(() => setCopiedMomentsId(null), 2000);
+    } catch {
+      setMsg(text);
     }
   }
 
@@ -1323,12 +1338,12 @@ export default function MerchantPropertiesTab({
                       </div>
                     </div>
 
-                    <div className="mt-2.5 flex items-center gap-1.5 border-t border-gray-100 pt-2">
+                    <div className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-gray-100 pt-2">
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => handleTogglePropertyActive(p)}
-                        className={`flex-1 cursor-pointer rounded-lg border py-1.5 text-[11px] font-semibold disabled:opacity-50 ${
+                        className={`cursor-pointer rounded-lg border py-1.5 text-[11px] font-semibold disabled:opacity-50 ${
                           p.active
                             ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
                             : "border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100"
@@ -1340,7 +1355,7 @@ export default function MerchantPropertiesTab({
                         type="button"
                         disabled={busy}
                         onClick={() => startEditProperty(p)}
-                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
                       >
                         <Pencil className="h-3 w-3" />
                         改价
@@ -1348,10 +1363,18 @@ export default function MerchantPropertiesTab({
                       <button
                         type="button"
                         onClick={() => copyShareLink(p)}
-                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
                       >
                         {copiedPropId === p.id ? <Check className="h-3 w-3 text-teal-700" /> : <Copy className="h-3 w-3" />}
-                        {copiedPropId === p.id ? "已复制" : "私域链接"}
+                        {copiedPropId === p.id ? "已复制" : "直达链接"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyMomentsCopy(p)}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 py-1.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        {copiedMomentsId === p.id ? <Check className="h-3 w-3 text-teal-700" /> : <Sparkles className="h-3 w-3" />}
+                        {copiedMomentsId === p.id ? "已复制" : "朋友圈文案"}
                       </button>
                     </div>
                   </>

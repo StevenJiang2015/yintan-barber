@@ -6,6 +6,7 @@ import { imagePresetUrl } from "@/core/media";
 import { assertCapacity, lockEntitlement } from "@/core/plan";
 import { writeAuditLog } from "@/core/provider";
 import { parseRentConfig, parseSaleConfig } from "./config";
+import { buildPropertySharePath } from "./share";
 
 export type MerchantPropertyItem = {
   id: string;
@@ -87,7 +88,7 @@ export async function listMerchantProperties(
       saleListPriceWan: sale?.listPriceWan ?? null,
       rentEnabled: r.rentEnabled,
       rentBaseDailyYuan: rent ? Math.round(rent.baseDailyCents / 100) : null,
-      sharePath: `/rental?p=${encodeURIComponent(r.providerId)}&city=${encodeURIComponent(r.cityId)}`,
+      sharePath: buildPropertySharePath(r.providerId, r.id),
       updatedAt: r.updatedAt.toISOString(),
     };
   });
@@ -271,7 +272,7 @@ export async function quickUpdateMerchantProperty(opts: {
     saleListPriceWan: sale?.listPriceWan ?? null,
     rentEnabled: updated.rentEnabled,
     rentBaseDailyYuan: rent ? Math.round(rent.baseDailyCents / 100) : null,
-    sharePath: `/rental?p=${encodeURIComponent(updated.providerId)}&city=${encodeURIComponent(updated.cityId)}`,
+    sharePath: buildPropertySharePath(updated.providerId, updated.id),
     updatedAt: updated.updatedAt.toISOString(),
   };
 }

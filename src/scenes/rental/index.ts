@@ -14,6 +14,7 @@ import {
   type RentalSlots,
 } from "./cards";
 import { DEFAULT_CITY_ID, discoverProperties } from "./domain/discovery";
+import { normalizeTrafficSource } from "./domain/events";
 import { rentalJobHandlers } from "./domain/handlers";
 import { orderFullInclude, toRentalOrderView } from "./domain/order";
 import { runRentalAction, runRentalFallback, tryRentalFastPath } from "./fallback";
@@ -32,8 +33,9 @@ export function resolveRentalScope(raw?: Record<string, string | undefined>): Sc
   const cityId = (raw?.city || DEFAULT_CITY_ID).trim().toLowerCase().slice(0, 32) || DEFAULT_CITY_ID;
   const providerId = raw?.p?.trim().slice(0, 64) || undefined;
   const mode = raw?.mode === "buy" || raw?.mode === "rent" ? raw.mode : undefined;
+  const source = normalizeTrafficSource(raw?.src);
   const scopeKey = providerId ? `provider:${providerId}` : `city:${cityId}`;
-  return { scopeKey, cityId, providerId, mode };
+  return { scopeKey, cityId, providerId, mode, ...(source ? { source } : {}) };
 }
 
 /**

@@ -178,7 +178,9 @@ function VideoViewport({ item, title, onFallback }: { item: RentalMediaItem; tit
   const play = async () => {
     setState({ kind: "loading" });
     try {
-      const res = await fetch(`/api/rental/media/${encodeURIComponent(item.id)}/play`, { method: "POST" });
+      const srcParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("src") : null;
+      const playQs = srcParam ? `?src=${encodeURIComponent(srcParam)}` : "";
+      const res = await fetch(`/api/rental/media/${encodeURIComponent(item.id)}/play${playQs}`, { method: "POST" });
       const json = (await res.json().catch(() => null)) as (PlayResponse & { message?: string }) | null;
       if (res.ok && json?.status === "ok") {
         setState({ kind: "ready", url: json.url });

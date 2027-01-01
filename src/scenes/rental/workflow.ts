@@ -56,7 +56,7 @@ const rentalWorkflowSpec: WorkflowSpec<
       reject: {
         level: "warn",
         text: `很抱歉，商户未能接单${opts.rejectReason ? `（${opts.rejectReason}）` : ""}，您可以换时间或看其他备选房源`,
-        replies: ["对比过冬供暖好房", "按天/月租房推荐"],
+        replies: ["对比热销好房", "按天/月租房推荐"],
       },
       cancel: {
         level: "info",
@@ -65,7 +65,7 @@ const rentalWorkflowSpec: WorkflowSpec<
       expire: {
         level: "warn",
         text: `意向单 #${updated.orderNo} 超时未确认已自动释放，如需可重新提交`,
-        replies: ["对比过冬供暖好房"],
+        replies: ["对比热销好房", "按天/月租房推荐"],
       },
       check_in: {
         level: "success",
@@ -75,9 +75,16 @@ const rentalWorkflowSpec: WorkflowSpec<
         level: "success",
         text:
           updated.kind === "VIEWING"
-            ? `本次看房已完成！如果满意这套房，随时可以告诉我“这套我想按天租几天”或对比其他备选房。`
+            ? updated.intent === "SALE"
+              ? "本次看房已完成！如果满意这套房，随时告诉我“我想约二看或聊细节”，也可以继续对比其他备选好房。"
+              : "本次看房已完成！如果满意这套房，随时可以告诉我“这套我想按天租几天”或对比其他备选房。"
             : `本次入住已完成，感谢选择「${updated.provider.name}」，期待再次光临！`,
-        replies: updated.kind === "VIEWING" ? ["这套我想按天租", "对比其他好房"] : undefined,
+        replies:
+          updated.kind === "VIEWING"
+            ? updated.intent === "SALE"
+              ? ["我想约二看或聊细节", "对比其他好房"]
+              : ["这套我想按天租", "对比其他好房"]
+            : undefined,
       },
     };
 

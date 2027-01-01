@@ -20,6 +20,7 @@ export function buildRentalQuery(scope?: {
   mode?: string | null;
   intent?: string | null;
   communityId?: string | null;
+  src?: string | null;
 }): string {
   if (!scope) return "";
   const sp = new URLSearchParams();
@@ -28,6 +29,7 @@ export function buildRentalQuery(scope?: {
   if (scope.mode === "buy" || scope.mode === "rent") sp.set("mode", scope.mode);
   if (scope.intent === "SALE" || scope.intent === "RENT" || scope.intent === "ALL") sp.set("intent", scope.intent);
   if (scope.communityId) sp.set("communityId", scope.communityId);
+  if (scope.src) sp.set("src", scope.src);
   const s = sp.toString();
   return s ? `?${s}` : "";
 }

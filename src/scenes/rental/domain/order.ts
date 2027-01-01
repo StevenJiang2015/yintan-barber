@@ -18,6 +18,7 @@ import {
   type RentalOrderView,
   type RentalViewingMode,
 } from "../cards";
+import { parseOrderAiBriefing } from "./briefing";
 import { findAvailableUnit } from "./availability";
 import { diffIsoDays, formatIsoDateUtc, parseIsoDateUtc, parseRentConfig } from "./config";
 import { calculateStayQuote, factsFromQuote } from "./pricing";
@@ -128,6 +129,7 @@ export function toRentalOrderView(o: PropertyOrderFull, opts: { forMerchant?: bo
           customerPhoneMasked: maskPhone(o.user?.phone),
           hasCustomerPhone: Boolean(o.user?.phone),
           unitLabel: o.unit?.unitLabel,
+          aiBriefing: parseOrderAiBriefing(o.aiBriefing),
         }
       : {}),
   };

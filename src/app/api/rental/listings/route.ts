@@ -2,18 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/core/db";
 import { clientIp, handle } from "@/core/http";
 import { checkRateLimit } from "@/core/quota";
+import { getSessionUser } from "@/core/session";
 import { resolveRentalScope } from "@/scenes/rental";
 import { RENTAL_SCENE_ID } from "@/scenes/rental/cards";
 import { DEFAULT_CITY_ID, queryRentalListings } from "@/scenes/rental/domain/discovery";
+import { eventActorKey, recordPropertyImpressions } from "@/scenes/rental/domain/events";
 
 /** 确定性 0-Token 房源库筛选接口（强绑 city / p 私域隔离；私域态权威推导 Provider.cityId） */
 export const GET = handle(async (req: NextRequest) => {
-  await checkRateLimit(`listings:ip:${clientIp(req)}`, 60, 60_000);
+  const ip = clientIp(req);
+  await checkRateLimit(`listings:ip:${ip}`, 60, 60_000);
   const sp = req.nextUrl.searchParams;
   const scope = resolveRentalScope({
     city: sp.get("city") ?? undefined,
     p: sp.get("p") ?? undefined,
     mode: sp.get("mode") ?? undefined,
+    src: sp.get("src") ?? undefined,
   });
 
   const providerRow = scope.providerId
@@ -40,15 +44,26 @@ export const GET = handle(async (req: NextRequest) => {
   const rawStayDays = sp.get("stayDays");
   const stayDays = rawStayDays ? Number(rawStayDays) : undefined;
 
-  const data = await queryRentalListings({
-    cityId: effectiveCityId,
-    scopeProviderId: scope.providerId,
-    intent,
-    districtId,
-    communityId,
-    hasVideo: hasVideo || undefined,
-    stayDays: Number.isFinite(stayDays) ? stayDays : undefined,
-  });
+  const [data, user] = await Promise.all([
+    queryRentalListings({
+      cityId: effectiveCityId,
+      scopeProviderId: scope.providerId,
+      intent,
+      districtId,
+      communityId,
+      hasVideo: hasVideo || undefined,
+      stayDays: Number.isFinite(stayDays) ? stayDays : undefined,
+    }),
+    getSessionUser().catch(() => null),
+  ]);
+
+  if (data.items.length) {
+    void recordPropertyImpressions(
+      data.items.map((p) => ({ propertyId: p.id, providerId: p.providerId })),
+      eventActorKey(user?.id, ip),
+      scope.source,
+    );
+  }
 
   return NextResponse.json(data);
 });

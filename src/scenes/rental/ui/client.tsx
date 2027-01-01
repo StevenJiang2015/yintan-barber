@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ChevronRight, Home, LayoutGrid, Phone, RotateCcw } from "lucide-react";
 import type { SceneClientConfig, SceneHeaderProps, SceneStatusBannerProps } from "@/components/chat/types";
 import type { ChatMessage } from "@/scenes/cards";
 import { RENTAL_QUICK_LABELS, RENTAL_SCENE_ID, type RentalBootstrapData } from "../cards";
+import { DEFAULT_CITY_PROFILE, formatCityWelcome, getRentalCityProfile } from "../domain/city-profile";
 import {
   buildRentalQuery,
   RENTAL_COMPARE_EVENT,
@@ -18,17 +19,13 @@ import { RentalMediaLightboxHost } from "./MediaLightbox";
 import RentalMerchantPanel from "./MerchantPanel";
 import { RentalStatusPill } from "./OrderCards";
 
-const DEFAULT_SUGGESTIONS = [
-  "对比热销海景房",
-  "只看有实拍视频",
-  "对比过冬供暖好房",
-  "按天/月租房推荐",
-] as const;
+const DEFAULT_SUGGESTIONS = DEFAULT_CITY_PROFILE.defaultSuggestions;
 
 function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<RentalBootstrapData>) {
+  const cityProfile = getRentalCityProfile(data.city.id);
   const title = data.scopeProvider
     ? `${data.scopeProvider.name}`
-    : `${data.city.name} · 旅居看房/租房 AI`;
+    : `${data.city.name} · ${cityProfile.tagline}`;
 
   const subtitle = data.scopeProvider
     ? data.scopeProvider.intro || "私域专属房源 · 一站直达"
@@ -38,6 +35,7 @@ function RentalHeader({ data, busy, sendAction, onReset }: SceneHeaderProps<Rent
     city: data.city.id,
     p: data.scopeProvider?.id ?? null,
     mode: data.mode ?? null,
+    src: typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("src") : null,
   })}`;
 
   const isMerchant = Boolean(data.managedProviders && data.managedProviders.length > 0);
@@ -163,21 +161,22 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
     const city = params.get("city");
     const p = params.get("p");
     const mode = params.get("mode");
+    const src = params.get("src");
     if (city) out.city = city;
     if (p) out.p = p;
     if (mode === "buy" || mode === "rent") out.mode = mode;
+    if (src) out.src = src;
     return out;
   },
 
   buildInitialMessages({ data, messages }) {
     const intent = data.mode === "rent" ? "RENT" : "SALE";
+    const cityProfile = getRentalCityProfile(data.city.id);
     const welcomeText = data.scopeProvider
       ? intent === "RENT"
-        ? `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的按天租房或过冬条件，我帮您一次对比房源并算清阶梯价：`
+        ? `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的按天租房或长住条件，我帮您一次对比房源并算清阶梯价：`
         : `您好！欢迎来到「${data.scopeProvider.name}」。直接告诉我您的买房预算、户型或看房条件，我帮您一次对比精选在售好房：`
-      : intent === "RENT"
-        ? `您好！我是${data.city.name}旅居看房/租房 AI 顾问。直接用自然语言告诉我需求（例如“冬天带父母住俩月，要供暖好买菜方便、电梯两居”），一句帮您对比好房：`
-        : `您好！我是${data.city.name}旅居看房/租房 AI 顾问。默认优先为您展示热销在售房源，直接告诉我预算、小区或户型（例如“看两居海景电梯房，总价25万以内带供暖”），一句帮您对比好房：`;
+      : formatCityWelcome(intent === "RENT" ? cityProfile.welcomeRent : cityProfile.welcomeSale, data.city.name);
 
     const welcomeMsg: ChatMessage = {
       id: "rental-welcome",
@@ -224,11 +223,11 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
       navigate(`/rental/listings${qs}`);
       return true;
     }
-    if (label === RENTAL_QUICK_LABELS.compare_winter) {
+    if (label === RENTAL_QUICK_LABELS.compare_winter || label === DEFAULT_CITY_PROFILE.quickLabels.compare_winter) {
       sendAction({ type: "quick", name: "compare_winter" }, { role: "user", content: label });
       return true;
     }
-    if (label === RENTAL_QUICK_LABELS.compare_buy) {
+    if (label === RENTAL_QUICK_LABELS.compare_buy || label === DEFAULT_CITY_PROFILE.quickLabels.compare_buy) {
       sendAction({ type: "quick", name: "compare_buy" }, { role: "user", content: label });
       return true;
     }
@@ -248,6 +247,24 @@ export const rentalClientConfig: SceneClientConfig<RentalBootstrapData> = {
   },
 
   useSceneEffects({ ready, sendAction }) {
+    const handledPropRef = useRef<string | null>(null);
+
+    // P0-4: 支持单套房直达深链 /rental?p=<providerId>&prop=<propertyId>（触发一次并移除 URL 上的 prop，保留 p/src）
+    useEffect(() => {
+      if (!ready) return;
+      const sp = new URLSearchParams(window.location.search);
+      const propId = sp.get("prop")?.trim();
+      if (!propId || handledPropRef.current === propId) return;
+      handledPropRef.current = propId;
+      sp.delete("prop");
+      const nextQs = sp.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}`);
+      sendAction(
+        { type: "view_property", propertyId: propId },
+        { role: "user", content: "查看这套房源详情" },
+      );
+    }, [ready, sendAction]);
+
     // 从 /rental/listings 带回「勾选 AI 对比」或「查看单套详情」事件
     useEffect(() => {
       if (!ready) return;

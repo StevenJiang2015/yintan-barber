@@ -15,7 +15,11 @@ import { assertProviderAccess } from "../src/core/provider";
 import { addDays, todaySh } from "../src/core/time";
 import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
 import { createRentalBlock } from "../src/scenes/rental/domain/availability";
+import { buildRuleOrderBriefing, formatBriefingNotifyLine, parseOrderAiBriefing } from "../src/scenes/rental/domain/briefing";
+import { getRentalCityProfile } from "../src/scenes/rental/domain/city-profile";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
+import { bucket2h, bucket30m, eventActorKey, isOffHoursSh, normalizeTrafficSource } from "../src/scenes/rental/domain/events";
+import { appendTrafficSource, buildMomentsCopy, buildPropertySharePath } from "../src/scenes/rental/domain/share";
 import { discoverProperties } from "../src/scenes/rental/domain/discovery";
 import { parseRemarkFastPath } from "../src/scenes/rental/fallback";
 import {
@@ -452,9 +456,60 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
   assert.equal(expiredSpecs[1].channel, "wecom");
   assert.equal(expiredSpecs[1].to.wecomWebhook, sampleOrder.provider.wecomWebhook);
 
-  // 6. 租房单（STAY）暂不发外部通知
-  const staySpecs = buildRentalNotifications("order_submitted", { ...sampleOrder, kind: "STAY" as const }, urls);
-  assert.deepEqual(staySpecs, [], "STAY 订单应跳过外部通知");
+  // 6. P0-2: 租房单（STAY）已放开外部通知（严格单通道 wecom，标签为短租/旅居意向单）
+  const staySpecs = buildRentalNotifications(
+    "order_submitted",
+    {
+      ...sampleOrder,
+      kind: "STAY" as const,
+      checkIn: new Date("2027-01-10T00:00:00.000Z"),
+      checkOut: new Date("2027-01-17T00:00:00.000Z"),
+      estPriceCents: 140000,
+    },
+    urls,
+    "138****8000",
+    undefined,
+    { briefingLine: "短租/旅居/2居 · 对比过1套" },
+  );
+  assert.equal(staySpecs.length, 1, "STAY 订单提交应通知 B 端");
+  assert.equal(staySpecs[0].channel, "wecom");
+  assert.ok(staySpecs[0].message.title.includes("短租/旅居意向单"));
+  assert.ok(staySpecs[0].message.detail.includes("2027-01-10 至 2027-01-17（7 晚）"));
+  assert.ok(staySpecs[0].message.detail.includes("简报：短租/旅居/2居 · 对比过1套"));
+
+  // 6b. P0-2: 无企微 Webhook 时回退个人微信 openid（提交推 OWNER+STAFF 去重，已接单后只推跟进人，无跟进人推 OWNER）
+  const noWecomOrder = {
+    ...sampleOrder,
+    handledByMemberId: "m_staff_1",
+    provider: { ...sampleOrder.provider, wecomWebhook: null },
+  };
+  const targets = [
+    { memberId: "m_owner", role: "OWNER" as const, openid: "wx_owner" },
+    { memberId: "m_staff_1", role: "STAFF" as const, openid: "wx_staff_1" },
+    { memberId: "m_staff_dup", role: "STAFF" as const, openid: "wx_owner" },
+  ];
+  const wxSubmitted = buildRentalNotifications("order_submitted", noWecomOrder, urls, "138****8000", undefined, {
+    merchantTargets: targets,
+  });
+  assert.equal(wxSubmitted.length, 2, "无企微时待确认单应推给去重后的 OWNER+STAFF");
+  assert.ok(wxSubmitted.every((s) => s.channel === "wechat"));
+
+  const wxRemarkHandled = buildRentalNotifications("order_remark_updated", noWecomOrder, urls, "138****8000", "user", {
+    merchantTargets: targets,
+  });
+  assert.equal(wxRemarkHandled.length, 1, "已接单后备注变更仅推跟进人");
+  assert.equal(wxRemarkHandled[0].to.openid, "wx_staff_1");
+
+  const wxRemarkUnassigned = buildRentalNotifications(
+    "order_remark_updated",
+    { ...noWecomOrder, handledByMemberId: null },
+    urls,
+    "138****8000",
+    "user",
+    { merchantTargets: targets },
+  );
+  assert.equal(wxRemarkUnassigned.length, 1, "未接单时备注变更推 OWNER");
+  assert.equal(wxRemarkUnassigned[0].to.openid, "wx_owner");
 
   // 7. 看房前 2 小时双向提醒：C 端严格 wechat，B 端严格 wecom（含顾问姓名）
   const remindSpec = buildViewingRemindNotifications(sampleOrder, urls, "138****8000");
@@ -468,6 +523,87 @@ test("微信带参二维码路由解析与企微/服务号多通道通知规格�
   assert.equal(remindSpec.merchant.to.phone, undefined);
   assert.ok(remindSpec.merchant.message.detail.includes("林顾问"));
   assert.ok(remindSpec.merchant.message.detail.includes("138****8000"));
+});
+
+test("P0-1 客户 AI 跟进简报 & P0-3 城市画像兜底", () => {
+  const briefing = buildRuleOrderBriefing({
+    kind: "VIEWING",
+    intent: "SALE",
+    viewingMode: "VIDEO",
+    propertyTitle: "海景花园南北两居",
+    communityName: "海景花园",
+    guests: 2,
+    remark: "带父母看电梯",
+    preferences: { maxBudgetWan: 30, bedrooms: 2, hasElevator: true, hasCentralHeating: true },
+    comparedTitles: ["阳光海岸精装两居"],
+    userMessages: ["想找电梯两居给父母过冬"],
+  });
+  assert.equal(briefing.source, "rule");
+  assert.ok(briefing.tags.includes("买卖看房"));
+  assert.ok(briefing.tags.includes("视频带看"));
+  assert.ok(briefing.tags.includes("预算≤30万"));
+  assert.ok(briefing.summary.includes("阳光海岸精装两居"));
+  assert.ok(briefing.opener.includes("供暖"));
+  assert.ok(formatBriefingNotifyLine(briefing).includes("对比过1套"));
+  assert.ok(parseOrderAiBriefing(briefing));
+  assert.equal(parseOrderAiBriefing({ invalid: true }), undefined);
+
+  const yintan = getRentalCityProfile("yintan");
+  assert.equal(yintan.showBeachDistance, true);
+  assert.equal(yintan.showCentralHeating, true);
+  assert.ok(yintan.quickLabels.compare_buy.includes("海景"));
+
+  const liuhe = getRentalCityProfile("taicang-liuhe");
+  assert.equal(liuhe.showBeachDistance, false);
+  assert.equal(liuhe.showCentralHeating, false);
+  assert.ok(!liuhe.welcomeSale.includes("海景"));
+  assert.ok(!liuhe.defaultSuggestions.some((s) => s.includes("海景") || s.includes("供暖")));
+});
+
+test("P0-4 单套房深链与朋友圈文案 & P0-5 埋点归因工具函数", () => {
+  const path = buildPropertySharePath("provider-yintan-haian", "prop_123");
+  assert.equal(path, "/rental?p=provider-yintan-haian&prop=prop_123");
+  assert.equal(appendTrafficSource("https://app.example.com/rental?p=p1&prop=x", "pyq"), "https://app.example.com/rental?p=p1&prop=x&src=pyq");
+
+  const copy = buildMomentsCopy(
+    {
+      id: "prop_123",
+      providerId: "provider-yintan-haian",
+      title: "海景花园南北两居",
+      communityName: "海景花园",
+      layout: "两室一厅",
+      areaSqm: 78,
+      hasVideo: true,
+      saleEnabled: true,
+      saleListPriceWan: 24.8,
+      rentEnabled: true,
+      rentBaseDailyYuan: 180,
+    },
+    "https://app.example.com/rental?p=provider-yintan-haian&prop=prop_123",
+  );
+  assert.ok(copy.includes("海景花园南北两居"));
+  assert.ok(copy.includes("售 24.8 万"));
+  assert.ok(copy.includes("租 ¥180/晚起"));
+  assert.ok(copy.includes("含实拍视频"));
+  assert.ok(copy.includes("src=pyq"));
+
+  assert.equal(normalizeTrafficSource("douyin"), "dy");
+  assert.equal(normalizeTrafficSource("XHS"), "xhs");
+  assert.equal(normalizeTrafficSource("channels"), "sph");
+  assert.equal(normalizeTrafficSource("moments"), "pyq");
+  assert.equal(normalizeTrafficSource("unknown-ad"), "other");
+  assert.equal(normalizeTrafficSource(""), undefined);
+
+  assert.equal(eventActorKey("usr_1", "1.2.3.4"), "u:usr_1");
+  const anonKey = eventActorKey(null, "1.2.3.4");
+  assert.ok(anonKey.startsWith("a:") && anonKey.length === 18);
+  assert.ok(!anonKey.includes("1.2.3.4"));
+
+  const now = new Date("2027-01-01T15:30:00.000Z"); // 上海时间 23:30
+  assert.equal(isOffHoursSh(now), true);
+  assert.equal(isOffHoursSh(new Date("2027-01-01T02:30:00.000Z")), false); // 上海时间 10:30
+  assert.equal(bucket30m(now), bucket30m(new Date("2027-01-01T15:45:00.000Z")));
+  assert.equal(bucket2h(now), bucket2h(new Date("2027-01-01T14:15:00.000Z")));
 });
 
 test("看房前 2 小时双向提醒：确认入队、仅 CONFIRMED 发送、取消清理任务", async () => {

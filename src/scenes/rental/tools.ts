@@ -7,6 +7,13 @@ import type { RentalIntent, RentalMessageCard as Card } from "./cards";
 import { findAvailableUnit, getPropertyStayCalendar, mergeFullDateRanges } from "./domain/availability";
 import { addIsoDays, parseRentConfig } from "./domain/config";
 import { comparePropertiesByIds, discoverProperties, getPropertyDetailById } from "./domain/discovery";
+import {
+  eventActorKey,
+  recordDemandUpdated,
+  recordPropertyCompare,
+  recordPropertyDetail,
+  recordPropertyImpressions,
+} from "./domain/events";
 import { orderFullInclude, proposeStayOrder, proposeViewingOrder, toRentalOrderView, updateMyPropertyOrderRemark } from "./domain/order";
 import { calculateStayQuote, factsFromQuote } from "./domain/pricing";
 import { getViewingSchedule, summarizeDaySlots } from "./domain/viewing";
@@ -124,6 +131,11 @@ export const discoverPropertiesTool = defineTool({
 
     const cards: Card[] = [];
     if (res.items.length) {
+      void recordPropertyImpressions(
+        res.items.map((p) => ({ propertyId: p.id, providerId: p.providerId })),
+        eventActorKey(ctx.user.id),
+        ctx.scope.source,
+      );
       cards.push({
         type: "property_comparison",
         intent: res.intent,
@@ -197,6 +209,12 @@ export const comparePropertiesTool = defineTool({
     });
     if (!res.items.length) throw new ToolError("未找到可对比的有效房源");
 
+    void recordPropertyCompare(
+      res.items.map((p) => ({ propertyId: p.id, providerId: p.providerId })),
+      eventActorKey(ctx.user.id),
+      ctx.scope.source,
+    );
+
     ctx.slots.explore = { ...ctx.slots.explore, mode: intent, activePropertyIds: res.items.map((i) => i.id) };
     return {
       result: {
@@ -236,6 +254,12 @@ export const getPropertyDetailTool = defineTool({
       scopeProviderId: ctx.scope.providerId,
     });
     if (!res) throw new ToolError("未找到该房源，请重新选择");
+
+    void recordPropertyDetail(
+      { propertyId: res.detail.id, providerId: res.detail.providerId },
+      eventActorKey(ctx.user.id),
+      ctx.scope.source,
+    );
 
     return {
       result: {
@@ -474,6 +498,25 @@ export const updateRentalStateTool = defineTool({
       ...(args.notes ? { notes: args.notes } : {}),
     };
 
+    if (
+      ctx.scope.providerId &&
+      (args.intent ||
+        args.bedrooms ||
+        args.maxBudgetWan ||
+        args.hasElevator !== undefined ||
+        args.hasCentralHeating !== undefined ||
+        args.seaView !== undefined ||
+        args.hasVideo !== undefined ||
+        args.guests)
+    ) {
+      void recordDemandUpdated(
+        ctx.scope.providerId,
+        eventActorKey(ctx.user.id),
+        ctx.slots.preferences as Record<string, unknown>,
+        ctx.scope.source,
+      );
+    }
+
     if (args.clearOrderDraft) {
       ctx.slots.orderDraft = {};
     } else if (
@@ -582,7 +625,7 @@ export const getMyPropertyOrdersTool = defineTool({
     if (!rows.length) {
       return {
         result: { count: 0, note: "暂无看房或租房意向单" },
-        suggestions: ["对比过冬供暖好房", "按天/月租房推荐"],
+        suggestions: ["对比热销好房", "按天/月租房推荐"],
       };
     }
     const views = rows.map((r) => toRentalOrderView(r));

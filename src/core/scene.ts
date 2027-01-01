@@ -31,6 +31,8 @@ export type SceneScope = {
   cityId?: string;
   providerId?: string;
   mode?: string;
+  /** 可选渠道归因参数（如 dy / xhs / sph / pyq / wx / other） */
+  source?: string;
 };
 
 export const DEFAULT_SCENE_SCOPE: SceneScope = { scopeKey: DEFAULT_SCOPE_KEY };

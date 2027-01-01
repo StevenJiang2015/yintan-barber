@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, CalendarOff, ChevronRight, CheckCircle2, Eye, Lock, Phone, Trash2 } from "lucide-react";
+import { BarChart3, CalendarOff, Check, ChevronRight, CheckCircle2, Copy, Eye, Lock, Phone, Sparkles, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/components/api";
 import type {
   ManagedProviderSummary,
@@ -78,6 +78,7 @@ export default function RentalMerchantPanel({
   const [selectedId, setSelectedId] = useState<string | null>(orderId);
   const [order, setOrder] = useState<RentalOrderView | null>(null);
   const [revealedPhones, setRevealedPhones] = useState<Record<string, string>>({});
+  const [copiedBriefingId, setCopiedBriefingId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
 
   const [blocksData, setBlocksData] = useState<BlocksPayload | null>(null);
@@ -608,6 +609,66 @@ export default function RentalMerchantPanel({
                     <div className="text-red-700">婉拒原因：{order.rejectReason}</div>
                   )}
                 </div>
+
+                {/* P0-1: 客户 AI 跟进简报（仅商户视角下发，一键复制供首电/微信跟进） */}
+                {order.aiBriefing && (
+                  <div className="mt-3 rounded-xl border border-teal-200/80 bg-teal-50/60 p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 font-bold text-teal-950">
+                        <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                        AI 跟进简报
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const b = order.aiBriefing!;
+                          const text = [
+                            `【${b.tags.join(" / ")}】`,
+                            b.summary,
+                            `建议开场：${b.opener}`,
+                          ].join("\n");
+                          try {
+                            await navigator.clipboard.writeText(text);
+                            setCopiedBriefingId(order.id);
+                            setTimeout(() => setCopiedBriefingId(null), 2000);
+                          } catch {
+                            setMsg(text);
+                          }
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-teal-800 hover:bg-teal-50"
+                      >
+                        {copiedBriefingId === order.id ? (
+                          <>
+                            <Check className="h-3 w-3" />
+                            已复制
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            复制简报
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {order.aiBriefing.tags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {order.aiBriefing.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-teal-800 ring-1 ring-teal-200/70"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <p className="mt-2 leading-relaxed text-gray-800">{order.aiBriefing.summary}</p>
+                    <p className="mt-1.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-teal-950">
+                      <span className="font-semibold text-teal-800">建议开场：</span>
+                      {order.aiBriefing.opener}
+                    </p>
+                  </div>
+                )}
 
                 {/* 状态操作按钮 */}
                 {order.status === "PENDING" && !rejecting && (

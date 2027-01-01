@@ -4,6 +4,7 @@ import { fail } from "@/core/http";
 import { signedVideoUrl } from "@/core/media";
 import { loadEntitlement, monthKeySh, msUntilNextMonthSh } from "@/core/plan";
 import { checkRateLimit, clearQuota, consumeQuota, refundQuota } from "@/core/quota";
+import { eventActorKey, recordVideoPlay } from "./events";
 
 /** 同一用户同一视频在该窗口内重复播放不重复计费 */
 export const VIDEO_DEDUP_MS = 2 * 3600 * 1000;
@@ -48,7 +49,13 @@ const fallback = (reason: VideoPlayFallbackReason): VideoPlayResult => ({ status
  * 4. 同用户同视频 2 小时去重，首次播放按「时长 × 码率上限」估算 MB 扣商户月桶，超额回退并降级；
  * 5. 返回短时效 CDN 签名 URL（链接过期即失效，转发无效）。
  */
-export async function requestVideoPlay(opts: { mediaId: string; userId: string; ip: string; now?: Date }): Promise<VideoPlayResult> {
+export async function requestVideoPlay(opts: {
+  mediaId: string;
+  userId: string;
+  ip: string;
+  source?: string;
+  now?: Date;
+}): Promise<VideoPlayResult> {
   const now = opts.now ?? new Date();
   const media = await db.propertyMedia.findUnique({
     where: { id: opts.mediaId },
@@ -56,6 +63,7 @@ export async function requestVideoPlay(opts: { mediaId: string; userId: string; 
       id: true,
       type: true,
       providerId: true,
+      propertyId: true,
       storageKey: true,
       durationSec: true,
       moderationStatus: true,
@@ -89,6 +97,12 @@ export async function requestVideoPlay(opts: { mediaId: string; userId: string; 
       return fallback("quota_exceeded");
     }
     billedMb = mb;
+    void recordVideoPlay(
+      { id: media.id, providerId: media.providerId, propertyId: media.propertyId },
+      eventActorKey(opts.userId, opts.ip),
+      opts.source,
+      now,
+    );
   }
 
   return { status: "ok", url: signed.url, expiresAt: signed.expiresAt.toISOString(), billedMb };

@@ -645,6 +645,8 @@ model PropertyOrder {
   priceBreakdown   Json?
   remark           String?
   rejectReason     String?
+  /// 客户 AI 跟进简报（仅商户视角下发，下单异步生成并缓存）
+  aiBriefing       Json?
   idempotencyKey   String               @unique
   /// 记录发起时的作用域键（私域或聚合态），状态变更事件精准回写原会话
   scopeKey          String               @default("default")
@@ -719,4 +721,30 @@ model RentalListingDraft {
 
   @@index([providerId, status, createdAt])
   @@index([status, updatedAt])
+}
+
+enum RentalEventType {
+  PROPERTY_IMPRESSION
+  PROPERTY_DETAIL
+  PROPERTY_COMPARE
+  VIDEO_PLAY
+  DEMAND_UPDATED
+}
+
+/// 房产场景最小行为埋点（M1，保留 13 个月，供房源热度、渠道归因、需求分布与周战报使用）
+model RentalEvent {
+  id         String          @id @default(cuid())
+  providerId String
+  propertyId String?
+  actorKey   String          // u:<userId> 或加盐哈希 a:<hash16>（绝不存原始 IP）
+  type       RentalEventType
+  source     String?         // 白名单：dy | xhs | sph | pyq | wx | other
+  bucketKey  String?         @unique
+  payload    Json?
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([providerId, type, createdAt])
+  @@index([propertyId, type, createdAt])
+  @@index([providerId, source, createdAt])
+  @@index([createdAt])
 }

@@ -3,6 +3,7 @@ import { ToolError } from "@/core/agent/tool";
 import type { TurnWriter } from "@/core/scene";
 import type { RentalAction, RentalIntent, RentalMessageCard as Card } from "./cards";
 import { summarizeSelectedComparison } from "./domain/compare-summary";
+import { getRentalCityProfile } from "./domain/city-profile";
 import { buildCommunityGuide } from "./domain/community";
 import { orderFullInclude, toRentalOrderView } from "./domain/order";
 import type { RentalCtx } from "./prompt";
@@ -240,7 +241,8 @@ export async function runRentalAction(ctx: RentalCtx, action: RentalAction, out:
       out.apply({ result: "ok", cards: [guide.sourcesCard] });
     }
     out.say(guide.text);
-    out.suggest(["对比过冬供暖好房", "按天/月租房推荐"]);
+    const cp = getRentalCityProfile(ctx.cityId);
+    out.suggest([cp.quickLabels.compare_buy, cp.quickLabels.compare_rent]);
   }
 }
 
@@ -270,7 +272,8 @@ async function replyMerchantInfo(ctx: RentalCtx, out: TurnWriter<Card>): Promise
   const staffText = activeStaff.length ? activeStaff.map((s) => s.name).join("、") : "暂未配置有效顾问";
 
   out.say(`商家名称：${provider.name}\n商家电话：${phoneText}\n房产顾问：${staffText}`);
-  out.suggest(["对比热销海景房", "按天/月租房推荐", "我的看房/租房单"]);
+  const cp = getRentalCityProfile(ctx.cityId);
+  out.suggest([cp.quickLabels.compare_buy, cp.quickLabels.compare_rent, cp.quickLabels.my_orders]);
 }
 
 /** 解析高置信度的「加备注 / 改备注」直出指令，避免 LLM 漏调工具或幻觉回复 */
@@ -311,11 +314,11 @@ export async function tryRentalFastPath(ctx: RentalCtx, text: string, out: TurnW
     await runRentalAction(ctx, { type: "quick", name: "my_orders" }, out);
     return true;
   }
-  if (t === "对比过冬供暖好房") {
+  if (t === "对比过冬供暖好房" || t === "对比舒适长住好房") {
     await runRentalAction(ctx, { type: "quick", name: "compare_winter" }, out);
     return true;
   }
-  if (t === "对比热销海景房") {
+  if (t === "对比热销海景房" || t === "对比热销好房" || t === "对比其他好房") {
     await runRentalAction(ctx, { type: "quick", name: "compare_buy" }, out);
     return true;
   }
@@ -394,12 +397,13 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
     const res = await searchGeoKnowledgeTool.execute(ctx, { query: t }, { status: (m) => out.status?.(m), skipEmbed: true });
     out.apply(res);
     const data = res.result as { grounded: boolean; hits?: { title: string; excerpt: string }[] };
+    const cp = getRentalCityProfile(ctx.cityId);
     if (data.grounded && data.hits?.length) {
       out.say(`为您查到相关资料：${data.hits[0].excerpt}`);
-      out.suggest(["对比过冬供暖好房", "按天/月租房推荐"]);
+      out.suggest([cp.quickLabels.compare_buy, cp.quickLabels.compare_rent]);
     } else {
       out.say("目前知识库暂无这项核实资料，建议换个片区或小区问题试试，也可以直接让我帮您对比房源。");
-      out.suggest(["对比过冬供暖好房", "对比热销海景房"]);
+      out.suggest([cp.quickLabels.compare_buy, cp.quickLabels.video_only]);
     }
     return;
   }
@@ -434,7 +438,8 @@ export async function runRentalFallback(ctx: RentalCtx, text: string, out: TurnW
         : `已结合片区资料与实时空档，为您筛出 ${count} 套可住房源并算好${stayDays ? ` ${stayDays} 天` : ""}折扣价：`,
     );
   } else {
+    const cp = getRentalCityProfile(ctx.cityId);
     out.say("暂时没有找到完全匹配的房源，您可以放宽条件或点下方快捷入口看看热门推荐。");
-    out.suggest(["对比过冬供暖好房", "对比热销海景房", "按天/月租房推荐"]);
+    out.suggest([cp.quickLabels.compare_buy, cp.quickLabels.compare_rent, cp.quickLabels.video_only]);
   }
 }

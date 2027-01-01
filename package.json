@@ -22,6 +22,7 @@
     "rental:merchant:create": "tsx scripts/rental-merchant-create.ts",
     "rental:import": "tsx scripts/rental-import.ts",
     "rental:video-import": "tsx scripts/rental-video-import.ts",
+    "rental:report:weekly": "tsx scripts/rental-weekly-report.ts",
     "images:migrate-oss": "tsx scripts/migrate-images-to-oss.ts",
     "videos:sync-oss": "tsx scripts/sync-videos-to-oss.ts",
     "eval:rental": "tsx scripts/eval-rental.ts",

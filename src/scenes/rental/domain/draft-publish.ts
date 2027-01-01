@@ -150,7 +150,7 @@ export async function publishListingDraft(opts: {
             bedrooms: payload.bedrooms ?? 2,
             areaSqm,
             floorInfo: payload.floorInfo ?? "",
-            hasElevator: payload.hasElevator ?? true,
+            hasElevator: payload.hasElevator ?? false,
             orientation: payload.orientation ?? "朝南",
             seaView: payload.seaView ?? false,
             maxGuests: payload.maxGuests ?? 4,

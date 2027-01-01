@@ -45,7 +45,7 @@ export const rentalImportPropertySchema = z
     bedrooms: z.number().int().min(1).max(12).default(2),
     areaSqm: z.number().positive().max(2000),
     floorInfo: z.string().trim().max(40).default(""),
-    hasElevator: z.boolean().default(true),
+    hasElevator: z.boolean().default(false),
     orientation: z.string().trim().max(24).default("朝南"),
     seaView: z.boolean().default(false),
     maxGuests: z.number().int().min(1).max(20).default(4),

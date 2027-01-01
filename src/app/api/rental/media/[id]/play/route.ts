@@ -11,6 +11,7 @@ export const POST = handle(async (req: NextRequest, context: { params: Promise<{
   const { id } = await context.params;
   const user = await getSessionUser();
   if (!user) throw fail(401, "no_session", "请先刷新页面建立会话");
-  const result = await requestVideoPlay({ mediaId: id.slice(0, 64), userId: user.id, ip: clientIp(req) });
+  const source = req.nextUrl.searchParams.get("src") ?? undefined;
+  const result = await requestVideoPlay({ mediaId: id.slice(0, 64), userId: user.id, ip: clientIp(req), source });
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
 });

@@ -13,10 +13,10 @@ export type RentalCtx = {
 };
 
 export const RENTAL_FALLBACK_SUGGESTIONS = [
-  "对比热销海景房",
+  "对比热销好房",
   "只看有实拍视频",
-  "对比过冬供暖好房",
   "按天/月租房推荐",
+  "我的看房/租房单",
 ] as const;
 
 export const RENTAL_EMPTY_REPLY = "您好！想先看看热销在售好房，还是了解片区配套或租房？";

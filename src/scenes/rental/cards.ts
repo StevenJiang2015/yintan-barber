@@ -123,6 +123,15 @@ export type StayCalendarDay = {
   dailyCents: number;
 };
 
+export type OrderAiBriefing = {
+  tags: string[];
+  summary: string;
+  opener: string;
+  comparedTitles?: string[];
+  source: "llm" | "rule";
+  generatedAt: string;
+};
+
 export type RentalOrderView = {
   id: string;
   orderNo: string;
@@ -149,10 +158,11 @@ export type RentalOrderView = {
   communityLat?: number;
   communityLng?: number;
   canNavigate: boolean;
-  /** 以下字段仅在商户视角下发（严禁直接下发明文客户手机号） */
+  /** 以下字段仅在商户视角下发（严禁直接下发明文客户手机号或 AI 跟进简报给 C 端） */
   customerPhoneMasked?: string;
   hasCustomerPhone?: boolean;
   unitLabel?: string;
+  aiBriefing?: OrderAiBriefing;
 };
 
 export type RentalComparisonChip = {
