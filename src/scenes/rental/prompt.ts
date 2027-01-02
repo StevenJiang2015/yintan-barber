@@ -8,7 +8,7 @@ export type RentalCtx = {
   scope: SceneScope;
   cityId: string;
   cityName: string;
-  provider?: { id: string; name: string; phone?: string | null; activeStaffNames?: string[] } | null;
+  provider?: { id: string; name: string; phone?: string | null; wechatId?: string | null; activeStaffNames?: string[] } | null;
   slots: RentalSlots;
 };
 
@@ -48,6 +48,8 @@ export function buildRentalPromptParts(ctx: RentalCtx): ScenePromptParts {
     "7. 回复口语化、专业客观、简洁（建议 ≤ 120 字）；对比卡里已列出的基础参数不要逐条重复，重点突出适配理由与取舍建议。",
     "8. 描述可约时段只能引用 checkViewingSlots 返回的 freeRanges（可约开始时间区间）、freeCount、unavailableTimes，不要自己推算，也不要逐个列举时间点，具体时间让用户在卡片上选择；绝不能说“只有某几个时段”，除非 freeCount 确实很少。描述空房日期只能引用 checkStayCalendarAndQuote 返回的 calendarWindow.fullDateRanges，窗口之外的日期没有数据。",
     "9. 多语言对话规则：若用户指定了输出语言（例如中文提问但要求用韩文/英文/日文回复或翻译预约卡内容），严格按用户指定语言输出文字；未指定时默认跟随用户输入语言。调用 discoverProperties / searchGeoKnowledge 等检索工具时，始终将检索关键词翻译为中文传入以保证最高召回率；用外语转述房源或预约卡信息时，价格、日期、时段数字必须严格忠于工具返回值，严禁私自换算或编造。",
+    "10. 购房成本粗算规则：用户询问首付、月供、贷款年限、全款、契税等数字时，严禁自行心算，必须调用 estimatePurchaseCost 获取确定性参考测算卡并附上免责提醒。",
+    "11. 敏感问题转人工规则：用户砍价/询问最低底价、特殊贷款/税费个案、合同条款、加微信或要求联系真人顾问时，严禁承诺底价或代签条款，直接调用 handoffToAdvisor 下发顾问联系卡（可一键拨号/复制微信号），并可顺势引导预约看房。",
   ].join("\n");
 
   const scopeDesc = ctx.provider

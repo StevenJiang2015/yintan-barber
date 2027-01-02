@@ -16,6 +16,7 @@ import {
 } from "./domain/events";
 import { orderFullInclude, proposeStayOrder, proposeViewingOrder, toRentalOrderView, updateMyPropertyOrderRemark } from "./domain/order";
 import { calculateStayQuote, factsFromQuote } from "./domain/pricing";
+import { estimatePurchaseCost, factsFromPurchaseCost } from "./domain/purchase-cost";
 import { getViewingSchedule, summarizeDaySlots } from "./domain/viewing";
 import type { RentalCtx } from "./prompt";
 
@@ -667,6 +668,109 @@ export const updateMyPropertyOrderRemarkTool = defineTool({
   },
 });
 
+export const estimatePurchaseCostTool = defineTool({
+  name: "estimatePurchaseCost",
+  description:
+    "确定性粗算二手房首付、等额本息参考月供、总利息与契税估算（用户询问首付/月供/税费/贷款时必须调用，严禁自行心算）",
+  kind: "read",
+  schema: z.object({
+    listPriceWan: z.number().positive().max(20000).describe("房屋总价（万元）"),
+    areaSqm: z.number().positive().max(2000).optional().describe("建筑面积（㎡），用于判定契税档位"),
+    firstHome: z.boolean().optional().describe("是否首套（默认 true）"),
+    loanType: z.enum(["COMMERCIAL", "PROVIDENT", "MIXED", "CASH"]).optional().describe("贷款方式，默认 COMMERCIAL"),
+    downPaymentPct: z.number().min(15).max(90).optional().describe("首付比例 %（首套默认 20，二套默认 25）"),
+    loanYears: z.number().int().min(1).max(30).optional().describe("贷款年限（默认 20）"),
+    annualRatePct: z.number().min(0.1).max(10).optional().describe("年化利率 %（商贷默认 3.2，公积金 2.85）"),
+    propertyTitle: z.string().max(80).optional().describe("关联房源标题（可选）"),
+  }),
+  async run(_ctx: RentalCtx, args) {
+    const quote = estimatePurchaseCost({
+      listPriceWan: args.listPriceWan,
+      areaSqm: args.areaSqm,
+      firstHome: args.firstHome,
+      loanType: args.loanType,
+      downPaymentPct: args.downPaymentPct,
+      loanYears: args.loanYears,
+      annualRatePct: args.annualRatePct,
+    });
+    return {
+      result: {
+        listPriceWan: quote.listPriceWan,
+        downPayment: `${quote.downPaymentWan}万（${quote.downPaymentPct}%）`,
+        loanPrincipalWan: quote.loanPrincipalWan,
+        monthlyPaymentYuan: quote.monthlyPaymentYuan,
+        deedTaxYuan: quote.deedTaxYuan,
+        cashNeededWan: quote.cashNeededWan,
+        disclaimer: quote.disclaimer,
+      },
+      cards: [{ type: "purchase_cost_quote" as const, propertyTitle: args.propertyTitle, quote }],
+      facts: factsFromPurchaseCost(quote),
+    };
+  },
+});
+
+export const handoffToAdvisorTool = defineTool({
+  name: "handoffToAdvisor",
+  description:
+    "敏感问题或议价/合同/特殊贷款/加微信/转人工需求时，弹出专属顾问联系卡（一键拨号 + 一键复制微信号）",
+  kind: "read",
+  schema: z.object({
+    reason: z.string().max(120).optional().describe("转人工说明（如：底部议价空间/最新利率与税费以顾问核实为准）"),
+    propertyId: z.string().optional().describe("聚合态下可选传入房源 ID 以展示对应商户顾问"),
+  }),
+  async run(ctx: RentalCtx, args) {
+    let providerName = ctx.provider?.name ?? "";
+    let phone = ctx.provider?.phone ?? undefined;
+    let wechatId = ctx.provider?.wechatId ?? undefined;
+    let activeStaffNames = ctx.provider?.activeStaffNames;
+
+    if (!ctx.provider && args.propertyId) {
+      const prop = await db.property.findFirst({
+        where: { id: args.propertyId, active: true, cityId: ctx.cityId },
+        select: {
+          provider: {
+            select: {
+              name: true,
+              phone: true,
+              wechatId: true,
+              viewingStaff: {
+                where: { active: true },
+                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                select: { name: true },
+              },
+            },
+          },
+        },
+      });
+      if (prop) {
+        providerName = prop.provider.name;
+        phone = prop.provider.phone ?? undefined;
+        wechatId = prop.provider.wechatId ?? undefined;
+        activeStaffNames = prop.provider.viewingStaff.map((s) => s.name);
+      }
+    }
+
+    if (!providerName) {
+      return {
+        result: { handedOff: false, note: "当前未锁定具体门店，请先选择一套房源再联系对应顾问或预约看房。" },
+        suggestions: ["对比热销好房", "我的看房/租房单"],
+      };
+    }
+
+    const reason =
+      args.reason?.trim() || "涉及具体议价空间、最新税费/贷款政策或合同细节，建议直接与本店顾问确认。";
+    return {
+      result: {
+        handedOff: true,
+        providerName,
+        hasPhone: Boolean(phone),
+        hasWechat: Boolean(wechatId),
+      },
+      cards: [{ type: "advisor_contact" as const, providerName, phone, wechatId, reason, activeStaffNames }],
+    };
+  },
+});
+
 export const rentalTools: readonly ToolDef<RentalCtx, Card>[] = [
   searchGeoKnowledgeTool,
   discoverPropertiesTool,
@@ -674,6 +778,8 @@ export const rentalTools: readonly ToolDef<RentalCtx, Card>[] = [
   getPropertyDetailTool,
   checkViewingSlotsTool,
   checkStayCalendarAndQuoteTool,
+  estimatePurchaseCostTool,
+  handoffToAdvisorTool,
   updateRentalStateTool,
   preparePropertyOrderTool,
   getMyPropertyOrdersTool,

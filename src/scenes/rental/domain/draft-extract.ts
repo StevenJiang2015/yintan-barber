@@ -212,16 +212,85 @@ export function buildKeyframeOffsetsMs(durationSec?: number | null): number[] {
   return [...new Set(ratios.map((r) => Math.max(500, Math.round(durationSec * r * 1000))))];
 }
 
+/** D: 房产领域 ASR 常见同音误识别纠偏（纯函数，不改原音频，仅修正明确的高频错词） */
+export function normalizeAsrRealEstateText(text: string): string {
+  return text
+    .replace(/(?:布停|不提|不停|部提|步提|布梯|不梯|补梯)\s*([一二三四五六七八九十\d]{1,2}\s*[楼层])/g, "步梯$1")
+    .replace(/(?:布梯|不梯|补梯)(?=房|两居|二居|三居|一居)/g, "步梯")
+    .replace(/全民通透/g, "全明通透")
+    .replace(/(?:南比|男北)通透/g, "南北通透")
+    .replace(/集忠供暖|集中公暖/g, "集中供暖")
+    .replace(/地暧/g, "地暖")
+    .replace(/明水明电|民水明电|明水民电/g, "民水民电")
+    .replace(/满五位一|满五唯一/g, "满五唯一");
+}
+
+/** D: 计算两个短字符串的字符重叠率（兼容 ASR 听错个别同音字，如“山水佳苑”≈“山水嘉苑”） */
+export function matchCommunityByFuzzyName(
+  rawMention: string | null | undefined,
+  communities: readonly CommunityRef[],
+): CommunityRef | null {
+  if (!rawMention?.trim()) return null;
+  const clean = (s: string) => s.replace(/[\s·,，。()（）]/g, "").toLowerCase();
+  const target = clean(rawMention);
+  if (target.length < 2) return null;
+
+  // 1. 精确包含优先
+  const exact = communities.find((c) =>
+    [c.name, ...c.aliases].some((alias) => {
+      const a = clean(alias);
+      return a.length >= 2 && (target.includes(a) || a.includes(target));
+    }),
+  );
+  if (exact) return exact;
+
+  // 2. 同音单字差容错（长度>=3，重叠字符比例 >= 0.75；支持整段文本内的滑动窗口命中，如长口播中出现“山水佳苑”）
+  let best: { comm: CommunityRef; score: number } | null = null;
+  const charOverlapScore = (a: string, b: string) => {
+    const setA = new Set(a.split(""));
+    const setB = new Set(b.split(""));
+    let common = 0;
+    for (const ch of setA) {
+      if (setB.has(ch)) common += 1;
+    }
+    const denom = Math.max(setA.size, setB.size);
+    return { common, score: denom > 0 ? common / denom : 0 };
+  };
+
+  for (const c of communities) {
+    for (const alias of [c.name, ...c.aliases]) {
+      const a = clean(alias);
+      if (a.length < 3) continue;
+      if (target.length <= a.length + 2) {
+        const { common, score } = charOverlapScore(a, target);
+        if (common >= 3 && score >= 0.75 && (!best || score > best.score)) {
+          best = { comm: c, score };
+        }
+      } else {
+        for (let i = 0; i <= target.length - a.length; i++) {
+          const win = target.slice(i, i + a.length);
+          const { common, score } = charOverlapScore(a, win);
+          if (common >= 3 && score >= 0.75 && (!best || score > best.score)) {
+            best = { comm: c, score };
+          }
+        }
+      }
+    }
+  }
+  return best?.comm ?? null;
+}
+
 /** 本地 mock / 离线零依赖规则抽取：按小区名/别名与常见口语正则结构化提取 */
 export function extractDraftByRules(input: {
   text: string;
   communities: readonly CommunityRef[];
   hasVideo: boolean;
 }): RentalDraftPayload {
-  const t = input.text.trim();
-  const matchedCommunity = input.communities.find((c) =>
-    [c.name, ...c.aliases].some((alias) => alias && t.includes(alias)),
-  );
+  const t = normalizeAsrRealEstateText(input.text.trim());
+  const matchedCommunity = matchCommunityByFuzzyName(t, input.communities) ??
+    input.communities.find((c) =>
+      [c.name, ...c.aliases].some((alias) => alias && t.includes(alias)),
+    ) ?? null;
 
   let bedrooms: number | null = null;
   let layout: string | null = null;
@@ -335,7 +404,8 @@ function buildExtractSystemPrompt(communities: readonly CommunityRef[]): string 
 3. 严禁编造任何未提及的价格、面积、楼层或户型；没提到就填 null。
 4. 只要原文提到任何售价或租金数字，必须把对应原话原封不动摘录进 priceQuotes 数组。
 5. mediaAiSummary 用 120–240 字客观总结采光、朝向、海景、装修、电梯与适合人群（供语义检索用，严禁写入任何价格与日期）。
-6. 只返回包含以下字段的 JSON：
+6. ASR 语音同音容错：口播转写常把「步梯」误听为「布停/不提/不停/部提」，把「全明通透」听为「全民通透」，把小区名听错 1 个同音字（如「山水佳苑」=「山水嘉苑」）。只要语音中出现「步梯/布停/不提 + 楼层」或无电梯表述，hasElevator 必须填 false（绝不要填 null）。
+7. 只返回包含以下字段的 JSON：
 {
   "communityId": string | null,
   "communityMention": string | null,
@@ -459,9 +529,10 @@ export async function extractListingDraft(
     let payload: RentalDraftPayload;
     if (useRealLlm && (note || transcript || visualNotes)) {
       const systemPrompt = buildExtractSystemPrompt(communities);
+      const normalizedTranscript = transcript ? normalizeAsrRealEstateText(transcript) : "";
       const userContent = JSON.stringify({
         merchantNote: note || null,
-        transcript: transcript || null,
+        transcript: normalizedTranscript || null,
         visualNotes: visualNotes || null,
         hasVideo,
       });
@@ -499,6 +570,19 @@ export async function extractListingDraft(
         });
       }
       payload = sanitizeDraftPayload(rawJson, validCommunityIds);
+      // D 兜底：LLM 未命中精确 communityId 时用小区别名模糊匹配一次；明确提到步梯且 hasElevator 仍为 null 时纠偏为 false
+      if (!payload.communityId && payload.communityMention) {
+        const fuzzy = matchCommunityByFuzzyName(payload.communityMention, communities);
+        if (fuzzy) payload = { ...payload, communityId: fuzzy.id };
+      }
+      const normAll = normalizeAsrRealEstateText([note, transcript, visualNotes].filter(Boolean).join("\n"));
+      if (payload.hasElevator === null && /无电梯|步梯/.test(normAll)) {
+        payload = {
+          ...payload,
+          hasElevator: false,
+          uncertainFields: payload.uncertainFields.filter((f) => f !== "hasElevator"),
+        };
+      }
     } else {
       payload = extractDraftByRules({
         text: [note, transcript, visualNotes].filter(Boolean).join("\n"),

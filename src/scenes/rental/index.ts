@@ -133,7 +133,7 @@ export const rentalScene = defineScene<RentalCtx, RentalSlots, RentalAction, Ren
     const provider = resolved.providerId
       ? await db.provider.findFirst({
           where: { id: resolved.providerId, sceneId: RENTAL_SCENE_ID, status: "ACTIVE" },
-          select: { id: true, name: true, cityId: true, phone: true },
+          select: { id: true, name: true, cityId: true, phone: true, wechatId: true },
         })
       : null;
     const [{ cityId, cityRow: city }, activeStaff] = await Promise.all([

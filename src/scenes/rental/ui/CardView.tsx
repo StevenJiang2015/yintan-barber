@@ -2,6 +2,7 @@
 
 import { toRegistry, type CardRendererMap } from "@/components/cards/types";
 import type { RentalCard } from "../cards";
+import { AdvisorContactCard, PurchaseCostQuoteCard } from "./AdvisorCards";
 import { RentalConfirmCard, RentalOrderStatusCard } from "./OrderCards";
 import { StayCalendarQuoteCard, ViewingSlotPickerCard } from "./PickerCards";
 import { PropertyComparisonCard, PropertyDetailCard } from "./PropertyCards";
@@ -14,6 +15,8 @@ const renderers: CardRendererMap<RentalCard> = {
   stay_calendar_quote: StayCalendarQuoteCard,
   rental_confirm: RentalConfirmCard,
   rental_order_status: RentalOrderStatusCard,
+  purchase_cost_quote: PurchaseCostQuoteCard,
+  advisor_contact: AdvisorContactCard,
 };
 
 export const rentalCardRenderers = toRegistry(renderers);

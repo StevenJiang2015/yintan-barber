@@ -16,6 +16,8 @@ import { addDays, todaySh } from "../src/core/time";
 import { rentalScene, resolveRentalScope } from "../src/scenes/rental";
 import { createRentalBlock } from "../src/scenes/rental/domain/availability";
 import { buildRuleOrderBriefing, formatBriefingNotifyLine, parseOrderAiBriefing } from "../src/scenes/rental/domain/briefing";
+import { matchCommunityByFuzzyName, normalizeAsrRealEstateText } from "../src/scenes/rental/domain/draft-extract";
+import { estimatePurchaseCost, factsFromPurchaseCost } from "../src/scenes/rental/domain/purchase-cost";
 import { getRentalCityProfile } from "../src/scenes/rental/domain/city-profile";
 import { parseRentConfig } from "../src/scenes/rental/domain/config";
 import { bucket2h, bucket30m, eventActorKey, isOffHoursSh, normalizeTrafficSource } from "../src/scenes/rental/domain/events";
@@ -604,6 +606,33 @@ test("P0-4 单套房深链与朋友圈文案 & P0-5 埋点归因工具函数", (
   assert.equal(isOffHoursSh(new Date("2027-01-01T02:30:00.000Z")), false); // 上海时间 10:30
   assert.equal(bucket30m(now), bucket30m(new Date("2027-01-01T15:45:00.000Z")));
   assert.equal(bucket2h(now), bucket2h(new Date("2027-01-01T14:15:00.000Z")));
+});
+
+test("D: ASR 房产同音纠错与小区别名容错 + A: 购房成本确定性粗算", () => {
+  assert.equal(normalizeAsrRealEstateText("全款12.8万布停二楼两居，全民通透"), "全款12.8万步梯二楼两居，全明通透");
+  assert.equal(normalizeAsrRealEstateText("不提2楼好楼层"), "步梯2楼好楼层");
+
+  const comms = [
+    { id: "comm-shanshui", name: "山水嘉苑", districtId: "d1", districtName: "东区", aliases: ["东区山水嘉苑"] },
+    { id: "comm-haijing", name: "海景花园", districtId: "d2", districtName: "西区", aliases: [] },
+  ];
+  assert.equal(matchCommunityByFuzzyName("山水佳苑", comms)?.id, "comm-shanshui");
+  assert.equal(matchCommunityByFuzzyName("东区山水嘉苑", comms)?.id, "comm-shanshui");
+  assert.equal(matchCommunityByFuzzyName("完全不相关小区", comms), null);
+
+  const q1 = estimatePurchaseCost({ listPriceWan: 30, areaSqm: 80, firstHome: true, loanType: "COMMERCIAL" });
+  assert.equal(q1.downPaymentWan, 6);
+  assert.equal(q1.loanPrincipalWan, 24);
+  assert.equal(q1.deedTaxRatePct, 1);
+  assert.equal(q1.deedTaxYuan, 3000);
+  assert.ok(q1.monthlyPaymentYuan > 1300 && q1.monthlyPaymentYuan < 1400);
+  assert.ok((factsFromPurchaseCost(q1).amountsCents?.length ?? 0) >= 6);
+
+  const qCash = estimatePurchaseCost({ listPriceWan: 12.8, areaSqm: 65, loanType: "CASH" });
+  assert.equal(qCash.downPaymentWan, 12.8);
+  assert.equal(qCash.loanPrincipalWan, 0);
+  assert.equal(qCash.monthlyPaymentYuan, 0);
+  assert.equal(qCash.deedTaxYuan, 1280);
 });
 
 test("看房前 2 小时双向提醒：确认入队、仅 CONFIRMED 发送、取消清理任务", async () => {

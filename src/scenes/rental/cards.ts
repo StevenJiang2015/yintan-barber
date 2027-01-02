@@ -233,6 +233,19 @@ export type RentalCard =
   | {
       type: "rental_order_status";
       order: RentalOrderView;
+    }
+  | {
+      type: "purchase_cost_quote";
+      propertyTitle?: string;
+      quote: import("./domain/purchase-cost").PurchaseCostQuote;
+    }
+  | {
+      type: "advisor_contact";
+      providerName: string;
+      phone?: string;
+      wechatId?: string;
+      reason?: string;
+      activeStaffNames?: string[];
     };
 
 export type RentalMessageCard = CommonCard | RentalCard;
@@ -471,5 +484,9 @@ export function formatRentalCardNote(card: RentalMessageCard): string {
       return `[展示意向确认卡(${card.kind})：${card.summary.propertyTitle} ${card.summary.scheduleText}]`;
     case "rental_order_status":
       return `[意向单 ${card.order.orderNo}：${card.order.propertyTitle} ${card.order.statusText}]`;
+    case "purchase_cost_quote":
+      return `[展示购房成本粗算：总价${card.quote.listPriceWan}万，首付${card.quote.downPaymentWan}万，月供¥${card.quote.monthlyPaymentYuan}]`;
+    case "advisor_contact":
+      return `[展示顾问联系卡：${card.providerName}]`;
   }
 }

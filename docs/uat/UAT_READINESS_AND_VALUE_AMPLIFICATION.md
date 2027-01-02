@@ -1,6 +1,6 @@
 # AI 选房看房助手：功能完善度评估、AI 价值放大与 1–2 家种子客户 UAT 陪跑方案
 
-> **评估基线**：初始盘点基线 `59d3bbc`（分支 `feature/uat-support`）；**已更新反映 P0-1 ～ P0-5 与 `hasElevator` 默认值修复后的最新状态（2027-01-01）**。
+> **评估基线**：初始盘点基线 `59d3bbc`（分支 `feature/uat-support`）；**已更新反映 P0-1 ～ P0-5、`hasElevator` 修复，以及 UAT 开测前快赢 D（ASR 纠错）+ A 零改表版（购房成本粗算 + 转人工顾问联系卡）后的最新状态（2027-01-02）**。
 > **关联设计**：[P0_123_DESIGN.md](./P0_123_DESIGN.md)
 > **业务初心**：面向已有一定私域流量（抖音 / 视频号 / 小红书 / 朋友圈 / 老客转介绍）的小微二手房租售中介，打造 **24 小时数字前台** —— 自动接待、咨询解答、横向对比房源、提升到「预约看房 → 成交」的转化率，并逐步沉淀为**轻量有效的客户关系管理（CRM）平台**。
 > **关联文档**：[PRE_LAUNCH_ASSESSMENT.md](../PRE_LAUNCH_ASSESSMENT.md) · [ROADMAP_2027_Q1.md](../ROADMAP_2027_Q1.md) · [REPORTS_METRICS.md](../REPORTS_METRICS.md) · [BUSINESS_VALUE_PITCH.md](../BUSINESS_VALUE_PITCH.md) · [deployment_guide.md](./deployment_guide.md)
@@ -27,7 +27,7 @@
 |---|---|---|---:|---|---|
 | **0** | **私域引流与来源归因** | ✅ 已闭环 | **90%** | 私域 `?p=<id>` 隔离、带参二维码；**单套房直达深链 `?p=<id>&prop=<id>` + 一键朋友圈文案（自动附 `&src=pyq`，P0-4 ✅）**；**`?src=dy|xhs|sph|pyq|wx|other` 渠道归一化与埋点（P0-5 ✅）** | 后续按需补充「带二维码的朋友圈海报图」 |
 | **1** | **24h 数字前台接待与破冰** | ✅ 已闭环 | **95%** | 流式对话、0-Token 快车道、多语言接待、模糊复合找房、跨语言转中文检索；已抽离 [city-profile.ts](../../src/scenes/rental/domain/city-profile.ts) 去除银滩海景/供暖硬编码（P0-3 ✅） | 后续开第 2、3 个非海景城市时，按需将 `city-profile.ts` 扩展为 `City.profile Json?` |
-| **2** | **选房咨询、口播检索与对比** | 已闭环 | 92% | `discoverProperties` 1 轮串联 RAG+SQL+柔性松绑+混排+阶梯算价、脱敏视频口播命中透出、0-Token 房源库+勾选对比、小区档案与三地图导航 | • 缺少高频交易异议辅助：**月供/首付/税费粗算**确定性工具（`saleConfig` 已有 `propertyRights`/`taxNote`，但尚无算价/月供工具）；<br>• 缺少敏感问题（砍价/急问底价/合同细节）的丝滑「转人工回电」卡 |
+| **2** | **选房咨询、口播检索与对比** | ✅ 已闭环 | **96%** | `discoverProperties` 1 轮串联 RAG+SQL+柔性松绑+混排+阶梯算价、脱敏视频口播命中透出、0-Token 房源库+勾选对比、小区档案与三地图导航；**已补确定性首付/月供/契税粗算工具与敏感问题转人工顾问联系卡（A 零改表版 ✅）** | 独立表单留资（免选看房时段留手机号）排在阶段 3 配合阿里云真实短信上线 |
 | **3** | **意向留资与预约转化** | 半闭环 | 65% | HMAC 签名确认卡、实地 45m / 视频 30m 看房防撞、短租空房日历与算价、订单备注原位修改 | • **60–80% 首聊不直接约具体时段的客户直接流失**：手机采集仅存在于最终预约确认卡（[OrderCards.tsx](../../src/scenes/rental/ui/OrderCards.tsx)），**没有轻量的「留电话/加微信/预约回电」卡**<br>• `sms.ts` 中 `aliyun` 尚未实现（开即抛错），UAT 仅能走 mock 或替代留号方案 |
 | **4** | **即时通知与顾问接单** | ✅ 已闭环 | **88%** | `VIEWING` 与 `STAY` 均已对称通知（P0-2 ✅）；B 端支持「企微优先、无企微走个人微信 `openid`」；下单自动生成并缓存 **`AI 跟进简报`**（标签+摘要+建议开场+一键复制+通知 1 行摘要，P0-1 ✅） | 若需“企微发送报错时**运行时**自动补发个人微信”，可后续按需加 10 行兜底（当前为按配置分流）；待接入 `P0-5` 埋点统计响应速度 |
 | **5** | **多顾问排班与到店/带看履约** | 半闭环 | 65% | 支持创建 `ViewingStaff`（受套餐上限约束）、`OWNER`/`STAFF` 订单/房源/锁档隔离（`handledByMemberId`） | • **多顾问“假排班”**：[viewing.ts](../../src/scenes/rental/domain/viewing.ts#L118) `getDefaultViewingStaff` 永远只取最早创建的第 1 个顾问，**1 人被约满全店被锁死**，未按房源归属或可用顾问池分单<br>• 无 `NO_SHOW`（爽约）状态与带看后反馈记录 |
@@ -51,6 +51,14 @@
 | **顺手修复** | ✅ **已完成** · **`hasElevator` 未识别默认误标 `true`** | 视频只说“二楼/步梯二楼”未提及电梯时，上架被强行贴上「有电梯」标签，伤及养老客群信任 | 已修改 [draft-publish.ts](../../src/scenes/rental/domain/draft-publish.ts#L153) 与 [import.ts](../../src/scenes/rental/domain/import.ts#L48) 默认值为 `false`，并核实修正库内 2 条山水嘉苑二楼房源 | 杜绝步梯房误标电梯，守住房源真实性底线 |
 | **P0-4** | ✅ **已完成** · **单套房直达深链 + 一键朋友圈文案** | 中介拍完一套房发朋友圈/回私信，点开却落到店首页，还得让客户自己再找一遍 | 已落地 [share.ts](../../src/scenes/rental/domain/share.ts) + `client.tsx` `?prop=` 单次自动直开详情（`replaceState` 清 `prop` 保 `p/src`）+ [MerchantPropertiesTab.tsx](../../src/scenes/rental/ui/MerchantPropertiesTab.tsx) `直达链接` 与 `朋友圈文案`（自动带 `&src=pyq`） | **直接嵌入中介每天发朋友圈和回私信的动作里**，形成日活习惯 |
 | **P0-5** | ✅ **已完成** · **最小行为埋点 `RentalEvent`（M1）+ `?src=` 归因 + 周战报** | UAT 跑完 14–30 天没有真数据，老板凭感觉觉得“好像没几个人用” | 已落地 `RentalEvent` 表（无外键 + `bucketKey @unique` 30m/2h 幂等去重 + 13 个月 cron 清理）、[events.ts](../../src/scenes/rental/domain/events.ts)、`?src=` 全链路透传与 [rental-weekly-report.ts](../../scripts/rental-weekly-report.ts) 只读战报脚本 | **续费和转介绍的唯一铁证**：让老板亲眼看到 AI 接住了多少夜猫子客户 |
+
+### 新 AI 赋能演进路线图（已对齐分阶段排期）
+
+| 阶段 | 状态 | 内容 | 目标价值 |
+|---|---|---|---|
+| **UAT 开测前快赢** | ✅ **已完成** | • **D**：ASR 房产同音纠错（`布停/不提二楼 → 步梯二楼`、`全民通透 → 全明通透`）+ 小区别名字符重叠模糊匹配（`山水佳苑 → 山水嘉苑`），明确步梯自动纠偏 `hasElevator: false`（[draft-extract.ts](../../src/scenes/rental/domain/draft-extract.ts)）<br>• **A（零改表版）**：确定性首付/月供/契税粗算工具 `estimatePurchaseCost`（[purchase-cost.ts](../../src/scenes/rental/domain/purchase-cost.ts)）+ 敏感问题转人工顾问联系卡 `handoffToAdvisor`（一键拨号 + 一键复制微信号，[AdvisorCards.tsx](../../src/scenes/rental/ui/AdvisorCards.tsx)） | 保驾护航“拍视频 10 秒上架 + 专业接待转化”两条主链路，零数据库迁移 |
+| **阶段 2（UAT 第 2–3 周）** | 待启动 | • **C**：B 端「AI 获客与跟进文案助手」（零改表：朋友圈 3 风格 + 30 秒口播拍摄提纲 + 看完房跟进话术）<br>• **B**：B 端「一句话口语/文字管房源」（确认后执行改价 / 标已售下架 / 房源保鲜提醒） | 提升老板**日常打开频次**，解决“线下已售线上忘下架” |
+| **阶段 3（UAT 满 3–4 周 / 1→10）** | 规划中 | • **A（完整版）**：轻量留资表单（配合阿里云真实短信上线）<br>• **E**：昨日高意向未约客户 AI 识别 + 跟进建议（配合极简客户池 CRM） | 扩大首聊留资漏斗，跨入**主动型 AI CRM** |
 
 ### P1（UAT 跑满 2 周、验证真需求后排期）
 
